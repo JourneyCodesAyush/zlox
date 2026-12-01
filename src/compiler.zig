@@ -2,7 +2,11 @@ const std = @import("std");
 const ChunkType = @import("chunk.zig");
 const ScannerType = @import("scanner.zig");
 
+const DebugType = @import("debug.zig");
+
 const ValueType = @import("value.zig");
+
+const DEBUG_TRACE_EXECUTION: bool = true;
 
 pub const Parser = struct {
     current: ScannerType.Token,
@@ -11,15 +15,91 @@ pub const Parser = struct {
     panic_mode: bool,
 };
 
+pub const Precedence = enum(u8) {
+    PREC_NONE,
+    PREC_ASSIGNMENT, // =
+    PREC_OR, // or
+    PREC_AND, // and
+    PREC_EQUALITY, // == !=
+    PREC_COMPARISON, // < > <= >=
+    PREC_TERM, // + -
+    PREC_FACTOR, // * /
+    PREC_UNARY, // ! -
+    PREC_CALL, // . ()
+    PREC_PRIMARY,
+};
+
 pub const Compiler = struct {
     scanner: ScannerType.Scanner,
     parser: Parser,
 
     chunk: *ChunkType.Chunk,
     allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
+
+    const ParseFn = *const fn (*Compiler) anyerror!void;
+
+    const ParseRule = struct {
+        prefix: ?ParseFn,
+        infix: ?ParseFn,
+        precedence: Precedence,
+    };
+
+    const rules = [_]ParseRule{
+        // Single-character tokens.
+        .{ .prefix = grouping, .infix = null, .precedence = .PREC_NONE }, // LEFT_PAREN
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // RIGHT_PAREN
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // LEFT_BRACE
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // RIGHT_BRACE
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // COMMA
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // DOT
+        .{ .prefix = unary, .infix = binary, .precedence = .PREC_TERM }, // MINUS
+        .{ .prefix = null, .infix = binary, .precedence = .PREC_TERM }, // PLUS
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // SEMICOLON
+        .{ .prefix = null, .infix = binary, .precedence = .PREC_FACTOR }, // SLASH
+        .{ .prefix = null, .infix = binary, .precedence = .PREC_FACTOR }, // STAR
+
+        // One or two character tokens.
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // BANG
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // BANG_EQUAL
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // EQUAL
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // EQUAL_EQUAL
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // GREATER
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // GREATER_EQUAL
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // LESS
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // LESS_EQUAL
+
+        // Literals.
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // IDENTIFIER
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // STRING
+        .{ .prefix = number, .infix = null, .precedence = .PREC_NONE }, // NUMBER
+
+        // Keywords.
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // AND
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // CLASS
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // ELSE
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // FALSE
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // FOR
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // FUN
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // IF
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // NIL
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // OR
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // PRINT
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // RETURN
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // SUPER
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // THIS
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // TRUE
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // VAR
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // WHILE
+
+        // Special tokens.
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // ERROR
+        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // EOF
+    };
 
     pub fn init(
         allocator: std.mem.Allocator,
+        writer: *std.Io.Writer,
         scanner: ScannerType.Scanner,
         chunk: *ChunkType.Chunk,
     ) Compiler {
@@ -38,10 +118,11 @@ pub const Compiler = struct {
             },
             .chunk = chunk,
             .allocator = allocator,
+            .writer = writer,
         };
     }
 
-    pub fn compile(self: *Compiler) bool {
+    pub fn compile(self: *Compiler) !bool {
         self.advance();
         self.expression();
         self.consume(ScannerType.TokenType.TOKEN_EOF, "Expect end of expression.");
@@ -51,7 +132,73 @@ pub const Compiler = struct {
     }
 
     fn expression(self: *Compiler) void {
-        _ = self;
+        self.parsePrecedence(Precedence.PREC_ASSIGNMENT) catch {};
+    }
+
+    fn grouping(self: *Compiler) !void {
+        self.expression();
+        self.consume(.TOKEN_RIGHT_PAREN, "Expect ')' after expression.");
+    }
+
+    fn unary(self: *Compiler) !void {
+        const operatorType = self.parser.previous.token_type;
+
+        try self.parsePrecedence(.PREC_UNARY);
+
+        switch (operatorType) {
+            .TOKEN_MINUS => try self.emitOpCode(.OP_NEGATE),
+            else => unreachable,
+        }
+    }
+
+    fn binary(self: *Compiler) !void {
+        const operatorType = self.parser.previous.token_type;
+        //   ParseRule* rule = getRule(operatorType);
+        //   parsePrecedence((Precedence)(rule->precedence + 1));
+
+        switch (operatorType) {
+            .TOKEN_PLUS => try self.emitOpCode(ChunkType.OpCode.OP_ADD),
+            .TOKEN_MINUS => try self.emitOpCode(ChunkType.OpCode.OP_SUBTRACT),
+            .TOKEN_STAR => try self.emitOpCode(ChunkType.OpCode.OP_MULTIPLY),
+            .TOKEN_SLASH => try self.emitOpCode(ChunkType.OpCode.OP_DIVIDE),
+            else => unreachable, // Unreachable.
+        }
+    }
+
+    fn getRule(token_type: ScannerType.TokenType) *const ParseRule {
+        return &rules[@backingInt(token_type)];
+    }
+
+    fn parsePrecedence(
+        self: *Compiler,
+        precedence: Precedence,
+    ) !void {
+        self.advance();
+
+        const rule = getRule(self.parser.previous.token_type);
+
+        if (rule.prefix) |prefix| {
+            try prefix(self);
+        } else {
+            self.errorAt("Expect expression.");
+            return;
+        }
+
+        while (@backingInt(precedence) <=
+            @backingInt(getRule(
+                self.parser.current.token_type,
+            ).precedence))
+        {
+            self.advance();
+
+            const infix_rule = getRule(
+                self.parser.previous.token_type,
+            );
+
+            if (infix_rule.infix) |infix| {
+                try infix(self);
+            }
+        }
     }
 
     fn number(self: *Compiler) !void {
@@ -138,6 +285,16 @@ pub const Compiler = struct {
     }
 
     fn endCompiler(self: *Compiler) !void {
+        if (comptime DEBUG_TRACE_EXECUTION) {
+            if (!self.parser.had_error) {
+                var disassembler = DebugType.Disassembler.init(self.writer);
+
+                _ = try disassembler.disassembleChunk(
+                    self.chunk.*,
+                    "code",
+                );
+            }
+        }
         try self.emitReturn();
     }
 
@@ -156,6 +313,6 @@ pub const Compiler = struct {
     }
 
     fn emitReturn(self: *Compiler) !void {
-        try self.emitByte(.OP_RETURN);
+        try self.emitOpCode(ChunkType.OpCode.OP_RETURN);
     }
 };
