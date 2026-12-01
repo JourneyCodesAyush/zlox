@@ -1,8 +1,8 @@
 const std = @import("std");
 const Io = std.Io;
 const ChunkType = @import("chunk.zig");
-
 const DebugType = @import("debug.zig");
+const VMType = @import("vm.zig");
 
 pub fn main(init: std.process.Init) !void {
 
@@ -27,12 +27,30 @@ pub fn main(init: std.process.Init) !void {
     var chunk: ChunkType.Chunk = .init();
     defer chunk.deinit(arena);
 
-    try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_RETURN), 123);
+    // 1.2 + 3.4
+    const constant_a = try chunk.addConstant(arena, 1.2);
+    const constant_b = try chunk.addConstant(arena, 3.4);
 
-    const constant: usize = try chunk.addConstant(arena, 1.2);
     try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_CONSTANT), 123);
-    try chunk.write(arena, @intCast(constant), 123);
+    try chunk.write(arena, @intCast(constant_a), 123);
+
+    try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_CONSTANT), 123);
+    try chunk.write(arena, @intCast(constant_b), 123);
+
+    try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_ADD), 123);
+    try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_RETURN), 123);
 
     var disassembler: DebugType.Disassembler = .init(stdout_writer);
     try disassembler.disassembleChunk(chunk, "test chunk");
+
+    var vm = VMType.VirtualMachine.init(arena, stdout_writer);
+    defer vm.deinit();
+
+    const result = try vm.interpret(&chunk);
+
+    switch (result) {
+        .INTERPRET_OK => {},
+        .INTERPRET_COMPILE_ERROR => {},
+        .INTERPRET_RUNTIME_ERROR => {},
+    }
 }
