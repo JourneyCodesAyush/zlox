@@ -3,6 +3,7 @@ const ValueType = @import("value.zig");
 
 pub const OpCode = enum(u8) {
     OP_CONSTANT,
+    OP_NEGATE,
     OP_RETURN,
 };
 

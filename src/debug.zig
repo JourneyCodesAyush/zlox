@@ -39,6 +39,9 @@ pub const Disassembler = struct {
             @backingInt(ChunkType.OpCode.OP_CONSTANT) => {
                 return try self.constantInstruction(chunk, "OP_CONSTANT", offset);
             },
+            @backingInt(ChunkType.OpCode.OP_NEGATE) => {
+                return try self.simpleInstruction("OP_NEGATE", offset);
+            },
             @backingInt(ChunkType.OpCode.OP_RETURN) => {
                 return try self.simpleInstruction("OP_RETURN", offset);
             },
