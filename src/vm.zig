@@ -1,5 +1,7 @@
 const std = @import("std");
 const ChunkType = @import("chunk.zig");
+const CompilerType = @import("compiler.zig");
+const ScannerType = @import("scanner.zig");
 const DebugType = @import("debug.zig");
 const ValueType = @import("value.zig");
 
@@ -14,6 +16,7 @@ pub const InterpretResult = enum {
 pub const VirtualMachine = struct {
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,
+    stderr_writer: *std.Io.Writer,
 
     chunk: ?*ChunkType.Chunk = null,
     ip: usize = 0,
@@ -21,10 +24,11 @@ pub const VirtualMachine = struct {
     stack: [256]ValueType.Value = undefined,
     stack_top: usize = 0,
 
-    pub fn init(allocator: std.mem.Allocator, writer: *std.Io.Writer) VirtualMachine {
+    pub fn init(allocator: std.mem.Allocator, writer: *std.Io.Writer, stderr_writer: *std.Io.Writer) VirtualMachine {
         return .{
             .allocator = allocator,
             .writer = writer,
+            .stderr_writer = stderr_writer,
         };
     }
 
@@ -32,11 +36,34 @@ pub const VirtualMachine = struct {
         _ = self;
     }
 
-    pub fn interpret(self: *VirtualMachine, chunk: *ChunkType.Chunk) !InterpretResult {
-        self.chunk = chunk;
-        self.ip = 0;
+    pub fn interpret(self: *VirtualMachine, source: []const u8) !InterpretResult {
+        var chunk = ChunkType.Chunk.init();
+        defer chunk.deinit(self.allocator);
 
-        return self.run();
+        const scanner = ScannerType.Scanner.init(source);
+
+        var compiler = CompilerType.Compiler.init(
+            self.allocator,
+            self.stderr_writer,
+            scanner,
+            &chunk,
+        );
+
+        const compiled = try compiler.compile();
+
+        if (!compiled) {
+            return .INTERPRET_COMPILE_ERROR;
+        }
+
+        self.chunk = &chunk;
+        defer self.chunk = null;
+
+        self.ip = 0;
+        self.stack_top = 0;
+
+        const result = try self.run();
+
+        return result;
     }
 
     fn run(self: *VirtualMachine) !InterpretResult {
@@ -50,7 +77,7 @@ pub const VirtualMachine = struct {
                 }
                 try self.writer.writeByte('\n');
 
-                var disassembler = DebugType.Disassembler.init(self.writer);
+                var disassembler = DebugType.Disassembler.init(self.stderr_writer);
 
                 _ = try disassembler.disassembleInstruction(
                     self.chunk.?.*,
