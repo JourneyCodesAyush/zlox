@@ -34,32 +34,17 @@ pub const Disassembler = struct {
             try self.writer.print("{d:>4} ", .{chunk.lines.items[offset]});
         }
 
-        const instruction: u8 = chunk.code.items[offset];
+        const instruction: ChunkType.OpCode = @fromBackingInt(@intCast(chunk.code.items[offset]));
         switch (instruction) {
-            @backingInt(ChunkType.OpCode.OP_CONSTANT) => {
-                return try self.constantInstruction(chunk, "OP_CONSTANT", offset);
+            .OP_CONSTANT => {
+                return try self.constantInstruction(
+                    chunk,
+                    @tagName(instruction),
+                    offset,
+                );
             },
-            @backingInt(ChunkType.OpCode.OP_ADD) => {
-                return try self.simpleInstruction("OP_ADD", offset);
-            },
-            @backingInt(ChunkType.OpCode.OP_SUBTRACT) => {
-                return try self.simpleInstruction("OP_SUBTRACT", offset);
-            },
-            @backingInt(ChunkType.OpCode.OP_MULTIPLY) => {
-                return try self.simpleInstruction("OP_MULTIPLY", offset);
-            },
-            @backingInt(ChunkType.OpCode.OP_DIVIDE) => {
-                return try self.simpleInstruction("OP_DIVIDE", offset);
-            },
-            @backingInt(ChunkType.OpCode.OP_NEGATE) => {
-                return try self.simpleInstruction("OP_NEGATE", offset);
-            },
-            @backingInt(ChunkType.OpCode.OP_RETURN) => {
-                return try self.simpleInstruction("OP_RETURN", offset);
-            },
-            else => {
-                try self.writer.print("Unknown opcode {d}\n", .{instruction});
-                return offset + 1;
+            .OP_ADD, .OP_SUBTRACT, .OP_MULTIPLY, .OP_DIVIDE, .OP_NEGATE, .OP_RETURN => {
+                return try self.simpleInstruction(@tagName(instruction), offset);
             },
         }
     }
