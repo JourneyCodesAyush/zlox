@@ -39,6 +39,18 @@ pub const Disassembler = struct {
             @backingInt(ChunkType.OpCode.OP_CONSTANT) => {
                 return try self.constantInstruction(chunk, "OP_CONSTANT", offset);
             },
+            @backingInt(ChunkType.OpCode.OP_ADD) => {
+                return try self.simpleInstruction("OP_ADD", offset);
+            },
+            @backingInt(ChunkType.OpCode.OP_SUBTRACT) => {
+                return try self.simpleInstruction("OP_SUBTRACT", offset);
+            },
+            @backingInt(ChunkType.OpCode.OP_MULTIPLY) => {
+                return try self.simpleInstruction("OP_MULTIPLY", offset);
+            },
+            @backingInt(ChunkType.OpCode.OP_DIVIDE) => {
+                return try self.simpleInstruction("OP_DIVIDE", offset);
+            },
             @backingInt(ChunkType.OpCode.OP_NEGATE) => {
                 return try self.simpleInstruction("OP_NEGATE", offset);
             },
