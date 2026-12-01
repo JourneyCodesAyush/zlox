@@ -1,24 +1,38 @@
 const std = @import("std");
+const ValueType = @import("value.zig");
 
 pub const OpCode = enum(u8) {
+    OP_CONSTANT,
     OP_RETURN,
 };
 
 pub const Chunk = struct {
     code: std.ArrayList(u8),
+    lines: std.ArrayList(u8),
+    constants: std.ArrayList(ValueType.Value),
 
     pub fn init() Chunk {
         return .{
             .code = .empty,
+            .lines = .empty,
+            .constants = .empty,
         };
     }
 
     /// Release all the memory held by the chunk
     pub fn deinit(self: *Chunk, gpa: std.mem.Allocator) void {
         self.code.deinit(gpa);
+        self.lines.deinit(gpa);
+        self.constants.deinit(gpa);
     }
 
-    pub fn write(self: *Chunk, gpa: std.mem.Allocator, byte: u8) !void {
+    pub fn write(self: *Chunk, gpa: std.mem.Allocator, byte: u8, line: u8) !void {
         try self.code.append(gpa, byte);
+        try self.lines.append(gpa, line);
+    }
+
+    pub fn addConstant(self: *Chunk, gpa: std.mem.Allocator, value: ValueType.Value) !usize {
+        try self.constants.append(gpa, value);
+        return self.constants.items.len - 1;
     }
 };
