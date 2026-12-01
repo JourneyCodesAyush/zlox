@@ -69,13 +69,13 @@ pub const VirtualMachine = struct {
     fn run(self: *VirtualMachine) !InterpretResult {
         while (true) {
             if (comptime DEBUG_TRACE_EXECUTION) {
-                try self.writer.print("          ", .{});
+                try self.stderr_writer.print("          ", .{});
                 for (0..self.stack_top) |i| {
-                    try self.writer.print("[ ", .{});
-                    try ValueType.printValue(self.writer, self.stack[i]);
-                    try self.writer.print(" ]", .{});
+                    try self.stderr_writer.print("[ ", .{});
+                    try ValueType.printValue(self.stderr_writer, self.stack[i]);
+                    try self.stderr_writer.print(" ]", .{});
                 }
-                try self.writer.writeByte('\n');
+                try self.stderr_writer.writeByte('\n');
 
                 var disassembler = DebugType.Disassembler.init(self.stderr_writer);
 
