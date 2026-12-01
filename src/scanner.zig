@@ -267,3 +267,314 @@ pub const Scanner = struct {
         return TokenType.TOKEN_IDENTIFIER;
     }
 };
+
+test "scanner produces expected tokens" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("()");
+
+    const left = scanner.scanToken();
+    try testing.expectEqual(TokenType.TOKEN_LEFT_PAREN, left.token_type);
+    try testing.expectEqualStrings("(", left.lexeme);
+
+    const right = scanner.scanToken();
+    try testing.expectEqual(TokenType.TOKEN_RIGHT_PAREN, right.token_type);
+    try testing.expectEqualStrings(")", right.lexeme);
+
+    const eof = scanner.scanToken();
+    try testing.expectEqual(TokenType.TOKEN_EOF, eof.token_type);
+}
+
+test "single character tokens" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("(){};,.-+/*");
+
+    const expected = [_]TokenType{
+        .TOKEN_LEFT_PAREN,
+        .TOKEN_RIGHT_PAREN,
+        .TOKEN_LEFT_BRACE,
+        .TOKEN_RIGHT_BRACE,
+        .TOKEN_SEMICOLON,
+        .TOKEN_COMMA,
+        .TOKEN_DOT,
+        .TOKEN_MINUS,
+        .TOKEN_PLUS,
+        .TOKEN_SLASH,
+        .TOKEN_STAR,
+        .TOKEN_EOF,
+    };
+
+    for (expected) |token_type| {
+        const token = scanner.scanToken();
+        try testing.expectEqual(token_type, token.token_type);
+    }
+}
+
+test "one and two character operators" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("! != = == < <= > >=");
+
+    const expected = [_]TokenType{
+        .TOKEN_BANG,
+        .TOKEN_BANG_EQUAL,
+        .TOKEN_EQUAL,
+        .TOKEN_EQUAL_EQUAL,
+        .TOKEN_LESS,
+        .TOKEN_LESS_EQUAL,
+        .TOKEN_GREATER,
+        .TOKEN_GREATER_EQUAL,
+        .TOKEN_EOF,
+    };
+
+    for (expected) |token_type| {
+        const token = scanner.scanToken();
+        try testing.expectEqual(token_type, token.token_type);
+    }
+}
+
+test "all keywords" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init(
+        "and class else false for fun if nil or print return super this true var while",
+    );
+
+    const expected = [_]TokenType{
+        .TOKEN_AND,
+        .TOKEN_CLASS,
+        .TOKEN_ELSE,
+        .TOKEN_FALSE,
+        .TOKEN_FOR,
+        .TOKEN_FUN,
+        .TOKEN_IF,
+        .TOKEN_NIL,
+        .TOKEN_OR,
+        .TOKEN_PRINT,
+        .TOKEN_RETURN,
+        .TOKEN_SUPER,
+        .TOKEN_THIS,
+        .TOKEN_TRUE,
+        .TOKEN_VAR,
+        .TOKEN_WHILE,
+        .TOKEN_EOF,
+    };
+
+    for (expected) |token_type| {
+        const token = scanner.scanToken();
+        try testing.expectEqual(token_type, token.token_type);
+    }
+}
+
+test "identifiers resembling keywords" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init(
+        "android classy elsewhere falsehood forget function " ++
+            "iffy nils orange printer returns superclass " ++
+            "thisIs trueValue variable whileLoop",
+    );
+
+    while (true) {
+        const token = scanner.scanToken();
+
+        if (token.token_type == .TOKEN_EOF) break;
+
+        try testing.expectEqual(TokenType.TOKEN_IDENTIFIER, token.token_type);
+    }
+}
+
+test "short keyword prefixes are identifiers" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("a c e f fo fu i n o p r s t th tr v w");
+
+    while (true) {
+        const token = scanner.scanToken();
+
+        if (token.token_type == .TOKEN_EOF) break;
+
+        try testing.expectEqual(TokenType.TOKEN_IDENTIFIER, token.token_type);
+    }
+}
+
+test "integer numbers" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("0 1 123 999999");
+
+    for (0..4) |_| {
+        const token = scanner.scanToken();
+        try testing.expectEqual(TokenType.TOKEN_NUMBER, token.token_type);
+    }
+
+    try testing.expectEqual(TokenType.TOKEN_EOF, scanner.scanToken().token_type);
+}
+
+test "floating point numbers" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("1.2 123.456 0.5");
+
+    const expected = [_][]const u8{
+        "1.2",
+        "123.456",
+        "0.5",
+    };
+
+    for (expected) |lexeme| {
+        const token = scanner.scanToken();
+        try testing.expectEqual(TokenType.TOKEN_NUMBER, token.token_type);
+        try testing.expectEqualStrings(lexeme, token.lexeme);
+    }
+}
+
+test "trailing decimal point is a separate token" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("123.");
+
+    const number = scanner.scanToken();
+    try testing.expectEqual(TokenType.TOKEN_NUMBER, number.token_type);
+    try testing.expectEqualStrings("123", number.lexeme);
+
+    const dot = scanner.scanToken();
+    try testing.expectEqual(TokenType.TOKEN_DOT, dot.token_type);
+}
+
+test "string literals" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("\"hello\" \"world\"");
+
+    const first = scanner.scanToken();
+    try testing.expectEqual(TokenType.TOKEN_STRING, first.token_type);
+    try testing.expectEqualStrings("\"hello\"", first.lexeme);
+
+    const second = scanner.scanToken();
+    try testing.expectEqual(TokenType.TOKEN_STRING, second.token_type);
+    try testing.expectEqualStrings("\"world\"", second.lexeme);
+}
+
+test "empty string" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("\"\"");
+
+    const token = scanner.scanToken();
+
+    try testing.expectEqual(TokenType.TOKEN_STRING, token.token_type);
+    try testing.expectEqualStrings("\"\"", token.lexeme);
+}
+
+test "unterminated string" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("\"hello");
+
+    const token = scanner.scanToken();
+
+    try testing.expectEqual(TokenType.TOKEN_ERROR, token.token_type);
+    try testing.expectEqualStrings("Unterminated string.", token.lexeme);
+}
+
+test "single line comments" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("123 // this is a comment\n456");
+
+    const first = scanner.scanToken();
+    try testing.expectEqualStrings("123", first.lexeme);
+
+    const second = scanner.scanToken();
+
+    try testing.expectEqualStrings("456", second.lexeme);
+}
+
+test "whitespace between tokens" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("   123     +     456   ");
+
+    try testing.expectEqual(TokenType.TOKEN_NUMBER, scanner.scanToken().token_type);
+    try testing.expectEqual(TokenType.TOKEN_PLUS, scanner.scanToken().token_type);
+    try testing.expectEqual(TokenType.TOKEN_NUMBER, scanner.scanToken().token_type);
+    try testing.expectEqual(TokenType.TOKEN_EOF, scanner.scanToken().token_type);
+}
+
+test "line numbers are tracked" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("123\n456\n789");
+
+    const first = scanner.scanToken();
+    try testing.expectEqual(@as(usize, 1), first.line);
+
+    const second = scanner.scanToken();
+    try testing.expectEqual(@as(usize, 2), second.line);
+
+    const third = scanner.scanToken();
+    try testing.expectEqual(@as(usize, 3), third.line);
+}
+
+test "multiline strings update line numbers" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("\"hello\nworld\"\n123");
+
+    const string_token = scanner.scanToken();
+
+    try testing.expectEqual(TokenType.TOKEN_STRING, string_token.token_type);
+    try testing.expectEqual(@as(usize, 2), string_token.line);
+
+    const number = scanner.scanToken();
+
+    try testing.expectEqual(@as(usize, 3), number.line);
+}
+
+test "empty source produces EOF" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("");
+
+    const token = scanner.scanToken();
+
+    try testing.expectEqual(TokenType.TOKEN_EOF, token.token_type);
+    try testing.expectEqualStrings("", token.lexeme);
+}
+
+test "EOF remains stable" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("");
+
+    for (0..5) |_| {
+        try testing.expectEqual(
+            TokenType.TOKEN_EOF,
+            scanner.scanToken().token_type,
+        );
+    }
+}
+
+test "unexpected characters produce errors" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("@");
+
+    const token = scanner.scanToken();
+
+    try testing.expectEqual(TokenType.TOKEN_ERROR, token.token_type);
+    try testing.expectEqualStrings("Unexpected character.", token.lexeme);
+}
+
+test "comment followed by token on next line" {
+    const testing = std.testing;
+
+    var scanner = Scanner.init("// comment\nvar");
+
+    const token = scanner.scanToken();
+
+    try testing.expectEqual(TokenType.TOKEN_VAR, token.token_type);
+    try testing.expectEqual(@as(usize, 2), token.line);
+}
