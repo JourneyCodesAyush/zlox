@@ -25,6 +25,8 @@ pub fn main(init: std.process.Init) !void {
     defer stdout_writer.flush() catch {}; // Don't forget to flush!
 
     var chunk: ChunkType.Chunk = .init();
+    defer chunk.deinit(arena);
+
     try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_RETURN), 123);
 
     const constant: usize = try chunk.addConstant(arena, 1.2);
@@ -33,6 +35,4 @@ pub fn main(init: std.process.Init) !void {
 
     var disassembler: DebugType.Disassembler = .init(stdout_writer);
     try disassembler.disassembleChunk(chunk, "test chunk");
-
-    chunk.deinit(arena);
 }
