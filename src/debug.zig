@@ -1,5 +1,6 @@
 const std = @import("std");
 const ChunkType = @import("chunk.zig");
+const ValueType = @import("value.zig");
 
 pub const Disassembler = struct {
     writer: *std.Io.Writer,
@@ -27,10 +28,19 @@ pub const Disassembler = struct {
     pub fn disassembleInstruction(self: *Disassembler, chunk: ChunkType.Chunk, offset: usize) !usize {
         try self.writer.print("{d:0>4} ", .{offset});
 
+        if (offset > 0 and chunk.lines.items[offset] == chunk.lines.items[offset - 1]) {
+            try self.writer.print("   | ", .{});
+        } else {
+            try self.writer.print("{d:>4} ", .{chunk.lines.items[offset]});
+        }
+
         const instruction: u8 = chunk.code.items[offset];
         switch (instruction) {
+            @backingInt(ChunkType.OpCode.OP_CONSTANT) => {
+                return try self.constantInstruction(chunk, "OP_CONSTANT", offset);
+            },
             @backingInt(ChunkType.OpCode.OP_RETURN) => {
-                return self.simpleInstruction("OP_RETURN", offset) catch return 0;
+                return try self.simpleInstruction("OP_RETURN", offset);
             },
             else => {
                 try self.writer.print("Unknown opcode {d}\n", .{instruction});
@@ -42,5 +52,13 @@ pub const Disassembler = struct {
     fn simpleInstruction(self: *Disassembler, name: []const u8, offset: usize) !usize {
         try self.writer.print("{s} \n", .{name});
         return offset + 1;
+    }
+
+    fn constantInstruction(self: *Disassembler, chunk: ChunkType.Chunk, name: []const u8, offset: usize) !usize {
+        const constant: u8 = chunk.code.items[offset + 1];
+        try self.writer.print("{s:<16} {d:0>4} '", .{ name, constant });
+        try ValueType.printValue(self.writer, chunk.constants.items[constant]);
+        try self.writer.writeAll("'\n");
+        return offset + 2;
     }
 };
