@@ -1,11 +1,14 @@
 const std = @import("std");
 const Io = std.Io;
+const ChunkType = @import("chunk.zig");
+
+const DebugType = @import("debug.zig");
 
 pub fn main(init: std.process.Init) !void {
 
     // This is appropriate for anything that lives as long as the process.
     const arena: std.mem.Allocator = init.arena.allocator();
-    _ = arena;
+
     // Accessing command line arguments:
     // const args = try init.minimal.args.toSlice(arena);
 
@@ -19,5 +22,17 @@ pub fn main(init: std.process.Init) !void {
     var stdout_file_writer: Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
     const stdout_writer = &stdout_file_writer.interface;
 
-    try stdout_writer.flush(); // Don't forget to flush!
+    defer stdout_writer.flush() catch {}; // Don't forget to flush!
+
+    var chunk: ChunkType.Chunk = .init();
+    try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_RETURN), 123);
+
+    const constant: usize = try chunk.addConstant(arena, 1.2);
+    try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_CONSTANT), 123);
+    try chunk.write(arena, @intCast(constant), 123);
+
+    var disassembler: DebugType.Disassembler = .init(stdout_writer);
+    try disassembler.disassembleChunk(chunk, "test chunk");
+
+    chunk.deinit(arena);
 }
