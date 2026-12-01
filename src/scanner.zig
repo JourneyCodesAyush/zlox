@@ -116,6 +116,18 @@ pub const Scanner = struct {
             const c = self.peek();
             switch (c) {
                 ' ', '\r', '\t' => _ = self.advance(),
+                '\n' => {
+                    self.line += 1;
+                    _ = self.advance();
+                },
+                '/' => {
+                    if (self.peekNext() == '/') {
+                        // A comment goes until the end of the line.
+                        while (self.peek() != '\n' and !self.isAtEnd()) _ = self.advance();
+                    } else {
+                        return;
+                    }
+                },
                 else => return,
             }
         }
