@@ -64,6 +64,18 @@ pub const VirtualMachine = struct {
                     const value: ValueType.Value = self.readConstant();
                     self.push(value);
                 },
+                @backingInt(ChunkType.OpCode.OP_ADD) => {
+                    self.binaryOp(.add);
+                },
+                @backingInt(ChunkType.OpCode.OP_SUBTRACT) => {
+                    self.binaryOp(.subtract);
+                },
+                @backingInt(ChunkType.OpCode.OP_MULTIPLY) => {
+                    self.binaryOp(.multiply);
+                },
+                @backingInt(ChunkType.OpCode.OP_DIVIDE) => {
+                    self.binaryOp(.divide);
+                },
                 @backingInt(ChunkType.OpCode.OP_NEGATE) => {
                     self.push(-self.pop());
                 },
@@ -99,5 +111,17 @@ pub const VirtualMachine = struct {
     fn pop(self: *VirtualMachine) ValueType.Value {
         self.stack_top -= 1;
         return self.stack[self.stack_top];
+    }
+
+    fn binaryOp(self: *VirtualMachine, comptime op: enum { add, subtract, multiply, divide }) void {
+        const b = self.pop();
+        const a = self.pop();
+
+        self.push(switch (op) {
+            .add => a + b,
+            .subtract => a - b,
+            .multiply => a * b,
+            .divide => a / b,
+        });
     }
 };
