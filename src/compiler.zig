@@ -2,6 +2,8 @@ const std = @import("std");
 const ChunkType = @import("chunk.zig");
 const ScannerType = @import("scanner.zig");
 
+const ValueType = @import("value.zig");
+
 pub const Parser = struct {
     current: ScannerType.Token,
     previous: ScannerType.Token,
@@ -46,6 +48,15 @@ pub const Compiler = struct {
 
         try self.endCompiler();
         return !self.parser.had_error;
+    }
+
+    fn expression(self: *Compiler) void {
+        _ = self;
+    }
+
+    fn number(self: *Compiler) !void {
+        const value = try std.fmt.parseFloat(f64, self.parser.previous.lexeme);
+        try self.emitConstant(value);
     }
 
     fn advance(self: *Compiler) void {
@@ -128,6 +139,20 @@ pub const Compiler = struct {
 
     fn endCompiler(self: *Compiler) !void {
         try self.emitReturn();
+    }
+
+    fn makeConstant(self: *Compiler, value: ValueType.Value) !u8 {
+        const constant = try self.chunk.addConstant(self.allocator, value);
+        if (constant > std.math.maxInt(u8)) {
+            self.errorAt("Too many constants in one chunk.");
+            return 0;
+        }
+        return @intCast(constant);
+    }
+
+    fn emitConstant(self: *Compiler, value: ValueType.Value) !void {
+        const constant = try self.makeConstant(value);
+        try self.emitBytes(.OP_CONSTANT, constant);
     }
 
     fn emitReturn(self: *Compiler) !void {
