@@ -1,8 +1,82 @@
 const std = @import("std");
 const Io = std.Io;
-const ChunkType = @import("chunk.zig");
-const DebugType = @import("debug.zig");
 const VMType = @import("vm.zig");
+
+/// Loads Lox source code from a file
+fn runFromFile(
+    io: Io,
+    allocator: std.mem.Allocator,
+    filename: []const u8,
+) ![]u8 {
+    if (!std.mem.endsWith(u8, filename, ".lox")) {
+        return error.InvalidFileExtension;
+    }
+
+    const file = try Io.Dir.cwd().openFile(
+        io,
+        filename,
+        .{ .mode = .read_only },
+    );
+    defer file.close(io);
+
+    var buffer: [4096]u8 = undefined;
+    var file_reader = file.reader(io, &buffer);
+
+    var accumulator: Io.Writer.Allocating = .init(allocator);
+    errdefer accumulator.deinit();
+
+    _ = try file_reader.interface.streamRemaining(&accumulator.writer);
+
+    return accumulator.toOwnedSlice();
+}
+
+fn runFile(
+    vm: *VMType.VirtualMachine,
+    io: Io,
+    allocator: std.mem.Allocator,
+    filename: []const u8,
+) !void {
+    const source = try runFromFile(io, allocator, filename);
+    defer allocator.free(source);
+
+    const result = try vm.interpret(source);
+
+    switch (result) {
+        .INTERPRET_OK => {},
+        .INTERPRET_COMPILE_ERROR => return error.CompileError,
+        .INTERPRET_RUNTIME_ERROR => return error.RuntimeError,
+    }
+}
+
+/// Starts an interactive REPL for executing Lox source code.
+fn runRepl(vm: *VMType.VirtualMachine, writer: *Io.Writer, stderr_writer: *Io.Writer, reader: *Io.Reader) !void {
+    while (true) {
+        try writer.writeAll("> ");
+        const line = (try reader.takeDelimiter('\n')) orelse {
+            try writer.writeAll("\n");
+            return;
+        };
+
+        const trimmed = std.mem.trim(u8, line, "\r\n");
+
+        if (std.mem.eql(u8, trimmed, "q") or
+            std.mem.eql(u8, trimmed, "quit") or
+            std.mem.eql(u8, trimmed, "exit"))
+        {
+            try stderr_writer.print("Exiting zlox REPL...\n", .{});
+            return;
+        }
+
+        if (trimmed.len == 0) continue;
+
+        const result = try vm.interpret(trimmed);
+        switch (result) {
+            .INTERPRET_OK => {},
+            .INTERPRET_COMPILE_ERROR => {},
+            .INTERPRET_RUNTIME_ERROR => {},
+        }
+    }
+}
 
 pub fn main(init: std.process.Init) !void {
 
@@ -24,33 +98,42 @@ pub fn main(init: std.process.Init) !void {
 
     defer stdout_writer.flush() catch {}; // Don't forget to flush!
 
-    var chunk: ChunkType.Chunk = .init();
-    defer chunk.deinit(arena);
+    // Stdin.
+    var stdin_buffer: [1024]u8 = undefined;
+    var stdin_file_reader: Io.File.Reader =
+        .init(.stdin(), io, &stdin_buffer);
+    const stdin_reader = &stdin_file_reader.interface;
 
-    // 1.2 + 3.4
-    const constant_a = try chunk.addConstant(arena, 1.2);
-    const constant_b = try chunk.addConstant(arena, 3.4);
+    // Stderr.
+    var stderr_buffer: [1024]u8 = undefined;
+    var stderr_file_writer: Io.File.Writer =
+        .init(.stderr(), io, &stderr_buffer);
+    const stderr_writer = &stderr_file_writer.interface;
+    defer stderr_writer.flush() catch {};
 
-    try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_CONSTANT), 123);
-    try chunk.write(arena, @intCast(constant_a), 123);
+    // Arguments
+    const args = try init.minimal.args.toSlice(arena);
 
-    try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_CONSTANT), 123);
-    try chunk.write(arena, @intCast(constant_b), 123);
+    // args[0] is the executable name.
+    const user_args = args[1..];
 
-    try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_ADD), 123);
-    try chunk.write(arena, @backingInt(ChunkType.OpCode.OP_RETURN), 123);
-
-    var disassembler: DebugType.Disassembler = .init(stdout_writer);
-    try disassembler.disassembleChunk(chunk, "test chunk");
-
-    var vm = VMType.VirtualMachine.init(arena, stdout_writer);
+    // Initialize VM.
+    var vm = VMType.VirtualMachine.init(arena, stdout_writer, stderr_writer);
     defer vm.deinit();
 
-    const result = try vm.interpret(&chunk);
+    switch (user_args.len) {
+        0 => try runRepl(&vm, stdout_writer, stderr_writer, stdin_reader),
 
-    switch (result) {
-        .INTERPRET_OK => {},
-        .INTERPRET_COMPILE_ERROR => {},
-        .INTERPRET_RUNTIME_ERROR => {},
+        1 => try runFile(
+            &vm,
+            io,
+            arena,
+            user_args[0],
+        ),
+
+        else => {
+            try stderr_writer.writeAll("Usage: zlox [path]\n");
+            return error.InvalidArguments;
+        },
     }
 }
