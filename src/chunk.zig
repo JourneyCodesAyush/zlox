@@ -13,7 +13,7 @@ pub const OpCode = enum(u8) {
 
 pub const Chunk = struct {
     code: std.ArrayList(u8),
-    lines: std.ArrayList(u8),
+    lines: std.ArrayList(usize),
     constants: std.ArrayList(ValueType.Value),
 
     pub fn init() Chunk {
@@ -31,7 +31,7 @@ pub const Chunk = struct {
         self.constants.deinit(gpa);
     }
 
-    pub fn write(self: *Chunk, gpa: std.mem.Allocator, byte: u8, line: u8) !void {
+    pub fn write(self: *Chunk, gpa: std.mem.Allocator, byte: u8, line: usize) !void {
         try self.code.append(gpa, byte);
         try self.lines.append(gpa, line);
     }
