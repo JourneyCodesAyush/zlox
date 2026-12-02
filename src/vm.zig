@@ -92,19 +92,23 @@ pub const VirtualMachine = struct {
                     self.push(value);
                 },
                 @backingInt(ChunkType.OpCode.OP_ADD) => {
-                    self.binaryOp(.add);
+                    _ = try self.binaryOp(.add);
                 },
                 @backingInt(ChunkType.OpCode.OP_SUBTRACT) => {
-                    self.binaryOp(.subtract);
+                    _ = try self.binaryOp(.subtract);
                 },
                 @backingInt(ChunkType.OpCode.OP_MULTIPLY) => {
-                    self.binaryOp(.multiply);
+                    _ = try self.binaryOp(.multiply);
                 },
                 @backingInt(ChunkType.OpCode.OP_DIVIDE) => {
-                    self.binaryOp(.divide);
+                    _ = try self.binaryOp(.divide);
                 },
                 @backingInt(ChunkType.OpCode.OP_NEGATE) => {
-                    self.push(-self.pop());
+                    if (!ValueType.isNumber(self.peek(0))) {
+                        try self.runtimeError("Operand must be a number.", .{});
+                        return .INTERPRET_RUNTIME_ERROR;
+                    }
+                    self.push(ValueType.numberVal(-ValueType.asNumber(self.pop())));
                 },
                 @backingInt(ChunkType.OpCode.OP_RETURN) => {
                     try ValueType.printValue(self.writer, self.pop());
@@ -113,6 +117,26 @@ pub const VirtualMachine = struct {
                 else => {},
             }
         }
+    }
+
+    fn peek(self: *VirtualMachine, distance: usize) ValueType.Value {
+        return self.stack[self.stack_top - 1 - distance];
+    }
+
+    fn runtimeError(self: *VirtualMachine, comptime fmt: []const u8, args: anytype) !void {
+        try self.stderr_writer.print(fmt, args);
+        try self.stderr_writer.writeByte('\n');
+
+        const instruction = self.ip - 1;
+        const line = self.chunk.?.lines.items[instruction];
+
+        try self.stderr_writer.print("[line {d}] in script\n", .{line});
+
+        self.resetStack();
+    }
+
+    fn resetStack(self: *VirtualMachine) void {
+        self.stack_top = 0;
     }
 
     /// Read `byte` from chunk and increment ip
@@ -140,15 +164,21 @@ pub const VirtualMachine = struct {
         return self.stack[self.stack_top];
     }
 
-    fn binaryOp(self: *VirtualMachine, comptime op: enum { add, subtract, multiply, divide }) void {
-        const b = self.pop();
-        const a = self.pop();
+    fn binaryOp(self: *VirtualMachine, comptime op: enum { add, subtract, multiply, divide }) !InterpretResult {
+        if (!ValueType.isNumber(self.peek(0)) or !ValueType.isNumber(self.peek(1))) {
+            try self.runtimeError("Operands must be numbers.", .{});
+            return .INTERPRET_RUNTIME_ERROR;
+        }
+
+        const b = ValueType.asNumber(self.pop());
+        const a = ValueType.asNumber(self.pop());
 
         self.push(switch (op) {
-            .add => a + b,
-            .subtract => a - b,
-            .multiply => a * b,
-            .divide => a / b,
+            .add => ValueType.numberVal(a + b),
+            .subtract => ValueType.numberVal(a - b),
+            .multiply => ValueType.numberVal(a * b),
+            .divide => ValueType.numberVal(a / b),
         });
+        return .INTERPRET_OK;
     }
 };
