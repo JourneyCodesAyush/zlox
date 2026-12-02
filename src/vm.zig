@@ -85,36 +85,35 @@ pub const VirtualMachine = struct {
                 );
             }
 
-            const instruction = self.readByte();
+            const instruction: ChunkType.OpCode = @fromBackingInt(@intCast(self.readByte()));
             switch (instruction) {
-                @backingInt(ChunkType.OpCode.OP_CONSTANT) => {
+                .OP_CONSTANT => {
                     const value: ValueType.Value = self.readConstant();
                     self.push(value);
                 },
-                @backingInt(ChunkType.OpCode.OP_ADD) => {
+                .OP_ADD => {
                     _ = try self.binaryOp(.add);
                 },
-                @backingInt(ChunkType.OpCode.OP_SUBTRACT) => {
+                .OP_SUBTRACT => {
                     _ = try self.binaryOp(.subtract);
                 },
-                @backingInt(ChunkType.OpCode.OP_MULTIPLY) => {
+                .OP_MULTIPLY => {
                     _ = try self.binaryOp(.multiply);
                 },
-                @backingInt(ChunkType.OpCode.OP_DIVIDE) => {
+                .OP_DIVIDE => {
                     _ = try self.binaryOp(.divide);
                 },
-                @backingInt(ChunkType.OpCode.OP_NEGATE) => {
+                .OP_NEGATE => {
                     if (!ValueType.isNumber(self.peek(0))) {
                         try self.runtimeError("Operand must be a number.", .{});
                         return .INTERPRET_RUNTIME_ERROR;
                     }
                     self.push(ValueType.numberVal(-ValueType.asNumber(self.pop())));
                 },
-                @backingInt(ChunkType.OpCode.OP_RETURN) => {
+                .OP_RETURN => {
                     try ValueType.printValue(self.writer, self.pop());
                     return .INTERPRET_OK;
                 },
-                else => {},
             }
         }
     }
