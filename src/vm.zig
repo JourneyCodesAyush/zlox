@@ -100,6 +100,17 @@ pub const VirtualMachine = struct {
                 .OP_FALSE => {
                     self.push(ValueType.boolVal(false));
                 },
+                .OP_EQUAL => {
+                    const a = self.pop();
+                    const b = self.pop();
+                    self.push(ValueType.boolVal(ValueType.valuesEqual(a, b)));
+                },
+                .OP_GREATER => {
+                    _ = try self.binaryOp(.greater);
+                },
+                .OP_LESS => {
+                    _ = try self.binaryOp(.less);
+                },
                 .OP_ADD => {
                     _ = try self.binaryOp(.add);
                 },
@@ -179,7 +190,7 @@ pub const VirtualMachine = struct {
         return self.stack[self.stack_top];
     }
 
-    fn binaryOp(self: *VirtualMachine, comptime op: enum { add, subtract, multiply, divide }) !InterpretResult {
+    fn binaryOp(self: *VirtualMachine, comptime op: enum { add, subtract, multiply, divide, greater, less }) !InterpretResult {
         if (!ValueType.isNumber(self.peek(0)) or !ValueType.isNumber(self.peek(1))) {
             try self.runtimeError("Operands must be numbers.", .{});
             return .INTERPRET_RUNTIME_ERROR;
@@ -193,6 +204,8 @@ pub const VirtualMachine = struct {
             .subtract => ValueType.numberVal(a - b),
             .multiply => ValueType.numberVal(a * b),
             .divide => ValueType.numberVal(a / b),
+            .greater => ValueType.boolVal(a > b),
+            .less => ValueType.boolVal(a < b),
         });
         return .INTERPRET_OK;
     }

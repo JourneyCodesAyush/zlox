@@ -55,6 +55,17 @@ pub fn isNumber(value: Value) bool {
     return value.value_type == .VAL_NUMBER;
 }
 
+pub fn valuesEqual(a: Value, b: Value) bool {
+    if (a.value_type != b.value_type) return false;
+    switch (a.value_type) {
+        .VAL_BOOL => return asBool(a) == asBool(b),
+        .VAL_NIL => return true,
+        .VAL_NUMBER => return asNumber(a) == asNumber(b),
+    }
+    // default value
+    return false;
+}
+
 pub fn printValue(writer: *std.Io.Writer, value: Value) !void {
     switch (value.value_type) {
         .VAL_BOOL => try writer.print("{s}", .{if (value.as.boolean == true) "true" else "false"}),

@@ -61,13 +61,13 @@ pub const Compiler = struct {
 
         // One or two character tokens.
         .{ .prefix = unary, .infix = null, .precedence = .PREC_NONE }, // BANG
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // BANG_EQUAL
+        .{ .prefix = null, .infix = binary, .precedence = .PREC_EQUALITY }, // BANG_EQUAL
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // EQUAL
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // EQUAL_EQUAL
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // GREATER
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // GREATER_EQUAL
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // LESS
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // LESS_EQUAL
+        .{ .prefix = null, .infix = binary, .precedence = .PREC_EQUALITY }, // EQUAL_EQUAL
+        .{ .prefix = null, .infix = binary, .precedence = .PREC_COMPARISON }, // GREATER
+        .{ .prefix = null, .infix = binary, .precedence = .PREC_COMPARISON }, // GREATER_EQUAL
+        .{ .prefix = null, .infix = binary, .precedence = .PREC_COMPARISON }, // LESS
+        .{ .prefix = null, .infix = binary, .precedence = .PREC_COMPARISON }, // LESS_EQUAL
 
         // Literals.
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // IDENTIFIER
@@ -163,6 +163,21 @@ pub const Compiler = struct {
         try self.parsePrecedence(nextPrecedence(rule.precedence));
 
         switch (operator_type) {
+            .TOKEN_BANG_EQUAL => {
+                try self.emitOpCode(ChunkType.OpCode.OP_EQUAL);
+                try self.emitOpCode(ChunkType.OpCode.OP_NOT);
+            },
+            .TOKEN_EQUAL_EQUAL => try self.emitOpCode(ChunkType.OpCode.OP_EQUAL),
+            .TOKEN_GREATER => try self.emitOpCode(ChunkType.OpCode.OP_GREATER),
+            .TOKEN_GREATER_EQUAL => {
+                try self.emitOpCode(ChunkType.OpCode.OP_LESS);
+                try self.emitOpCode(ChunkType.OpCode.OP_NOT);
+            },
+            .TOKEN_LESS => try self.emitOpCode(ChunkType.OpCode.OP_LESS),
+            .TOKEN_LESS_EQUAL => {
+                try self.emitOpCode(ChunkType.OpCode.OP_GREATER);
+                try self.emitOpCode(ChunkType.OpCode.OP_NOT);
+            },
             .TOKEN_PLUS => try self.emitOpCode(ChunkType.OpCode.OP_ADD),
             .TOKEN_MINUS => try self.emitOpCode(ChunkType.OpCode.OP_SUBTRACT),
             .TOKEN_STAR => try self.emitOpCode(ChunkType.OpCode.OP_MULTIPLY),
