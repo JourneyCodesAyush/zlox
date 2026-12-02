@@ -123,21 +123,21 @@ pub const Compiler = struct {
     }
 
     pub fn compile(self: *Compiler) !bool {
-        self.advance();
-        self.expression();
-        self.consume(ScannerType.TokenType.TOKEN_EOF, "Expect end of expression.");
+        try self.advance();
+        try self.expression();
+        try self.consume(ScannerType.TokenType.TOKEN_EOF, "Expect end of expression.");
 
         try self.endCompiler();
         return !self.parser.had_error;
     }
 
-    fn expression(self: *Compiler) void {
-        self.parsePrecedence(Precedence.PREC_ASSIGNMENT) catch {};
+    fn expression(self: *Compiler) !void {
+        try self.parsePrecedence(Precedence.PREC_ASSIGNMENT);
     }
 
     fn grouping(self: *Compiler) !void {
-        self.expression();
-        self.consume(.TOKEN_RIGHT_PAREN, "Expect ')' after expression.");
+        try self.expression();
+        try self.consume(.TOKEN_RIGHT_PAREN, "Expect ')' after expression.");
     }
 
     fn unary(self: *Compiler) !void {
@@ -194,14 +194,14 @@ pub const Compiler = struct {
         self: *Compiler,
         precedence: Precedence,
     ) !void {
-        self.advance();
+        try self.advance();
 
         const rule = getRule(self.parser.previous.token_type);
 
         if (rule.prefix) |prefix| {
             try prefix(self);
         } else {
-            self.errorAt("Expect expression.");
+            try self.errorAt("Expect expression.");
             return;
         }
 
@@ -210,7 +210,7 @@ pub const Compiler = struct {
                 self.parser.current.token_type,
             ).precedence))
         {
-            self.advance();
+            try self.advance();
 
             const infix_rule = getRule(
                 self.parser.previous.token_type,
@@ -236,7 +236,7 @@ pub const Compiler = struct {
         }
     }
 
-    fn advance(self: *Compiler) void {
+    fn advance(self: *Compiler) !void {
         self.parser.previous = self.parser.current;
 
         while (true) {
@@ -244,49 +244,49 @@ pub const Compiler = struct {
             if (self.parser.current.token_type != .TOKEN_ERROR) {
                 break;
             }
-            self.errorAtCurrent("Unexpected token.");
+            try self.errorAtCurrent("Unexpected token.");
         }
     }
 
-    fn errorAtCurrent(self: *Compiler, message: []const u8) void {
-        self.errorAt(message);
+    fn errorAtCurrent(self: *Compiler, message: []const u8) !void {
+        try self.errorAt(message);
     }
 
-    fn errorAt(self: *Compiler, message: []const u8) void {
+    fn errorAt(self: *Compiler, message: []const u8) !void {
         if (self.parser.panic_mode) return;
 
         self.parser.panic_mode = true;
-        std.debug.print("[line {d}] Error", .{self.parser.current.line});
+        try self.writer.print("[line {d}] Error", .{self.parser.current.line});
 
         if (self.parser.current.token_type == .TOKEN_EOF) {
-            std.debug.print(" at end", .{});
+            try self.writer.print(" at end", .{});
         } else if (self.parser.current.token_type == .TOKEN_ERROR) {
             // Nothing.
         } else {
-            std.debug.print(" at '{s}'", .{self.parser.current.lexeme});
+            try self.writer.print(" at '{s}'", .{self.parser.current.lexeme});
         }
 
-        std.debug.print(": {s}\n", .{message});
+        try self.writer.print(": {s}\n", .{message});
         self.parser.had_error = true;
     }
 
-    fn consume(self: *Compiler, token_type: ScannerType.TokenType, message: []const u8) void {
+    fn consume(self: *Compiler, token_type: ScannerType.TokenType, message: []const u8) !void {
         if (self.parser.current.token_type == token_type) {
-            self.advance();
+            try self.advance();
             return;
         }
 
-        self.errorAtCurrent(message);
+        try self.errorAtCurrent(message);
     }
 
     fn check(self: *Compiler, token_type: ScannerType.TokenType) bool {
         return self.parser.current.token_type == token_type;
     }
 
-    fn match(self: *Compiler, token_type: ScannerType.TokenType) bool {
+    fn match(self: *Compiler, token_type: ScannerType.TokenType) !bool {
         if (!self.check(token_type)) return false;
 
-        self.advance();
+        try self.advance();
         return true;
     }
 
@@ -331,7 +331,7 @@ pub const Compiler = struct {
     fn makeConstant(self: *Compiler, value: ValueType.Value) !u8 {
         const constant = try self.chunk.addConstant(self.allocator, value);
         if (constant > std.math.maxInt(u8)) {
-            self.errorAt("Too many constants in one chunk.");
+            try self.errorAt("Too many constants in one chunk.");
             return 0;
         }
         return @intCast(constant);
