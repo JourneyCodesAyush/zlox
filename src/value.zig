@@ -1,9 +1,62 @@
 const std = @import("std");
 
-pub const Value = f64;
+pub const ValueType = enum(u8) {
+    VAL_BOOL,
+    VAL_NIL,
+    VAL_NUMBER,
+};
+
+pub const Value = struct {
+    value_type: ValueType,
+    as: union {
+        boolean: bool,
+        number: f64,
+    },
+};
+
+/// Convert zig's `bool` value to Lox's `Value`
+pub fn boolVal(value: bool) Value {
+    return .{ .value_type = .VAL_BOOL, .as = .{ .boolean = value } };
+}
+
+/// Lox's nil `Value`
+pub const nil_val: Value = .{ .value_type = .VAL_NIL, .as = .{ .number = 0 } };
+
+/// Convert zig's `f64` value to Lox's `Value`
+pub fn numberVal(value: f64) Value {
+    return .{
+        .value_type = .VAL_NUMBER,
+        .as = .{ .number = value },
+    };
+}
+
+/// `Value` to `bool`
+pub fn asBool(value: Value) bool {
+    return value.as.boolean;
+}
+
+/// `Value` to `f64`
+pub fn asNumber(value: Value) f64 {
+    return value.as.number;
+}
+
+/// Check if `Value` is bool
+pub fn isBool(value: Value) bool {
+    return value.value_type == .VAL_BOOL;
+}
+
+/// Check if `Value` is `nil`
+pub fn isNil(value: Value) bool {
+    return value.value_type == .VAL_NIL;
+}
+
+/// Check if `Value` is a number
+pub fn isNumber(value: Value) bool {
+    return value.value_type == .VAL_NUMBER;
+}
 
 pub fn printValue(writer: *std.Io.Writer, value: Value) !void {
-    try writer.print("{d}", .{value});
+    try writer.print("{d}", .{asNumber(value)});
 }
 
 pub const ValueArray = struct {

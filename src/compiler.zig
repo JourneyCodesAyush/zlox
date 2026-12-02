@@ -208,7 +208,7 @@ pub const Compiler = struct {
 
     fn number(self: *Compiler) !void {
         const value = try std.fmt.parseFloat(f64, self.parser.previous.lexeme);
-        try self.emitConstant(value);
+        try self.emitConstant(ValueType.numberVal(value));
     }
 
     fn advance(self: *Compiler) void {
