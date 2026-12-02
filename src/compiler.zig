@@ -6,7 +6,7 @@ const DebugType = @import("debug.zig");
 
 const ValueType = @import("value.zig");
 
-const DEBUG_TRACE_EXECUTION: bool = true;
+const DEBUG_PRINT_CODE = @import("common.zig").DEBUG_PRINT_CODE;
 
 pub const Parser = struct {
     current: ScannerType.Token,
@@ -285,7 +285,7 @@ pub const Compiler = struct {
     }
 
     fn endCompiler(self: *Compiler) !void {
-        if (comptime DEBUG_TRACE_EXECUTION) {
+        if (comptime DEBUG_PRINT_CODE) {
             if (!self.parser.had_error) {
                 var disassembler = DebugType.Disassembler.init(self.writer);
 

@@ -5,7 +5,7 @@ const ScannerType = @import("scanner.zig");
 const DebugType = @import("debug.zig");
 const ValueType = @import("value.zig");
 
-const DEBUG_TRACE_EXECUTION: bool = true;
+const DEBUG_TRACE_EXECUTION = @import("common.zig").DEBUG_TRACE_EXECUTION;
 
 pub const InterpretResult = enum {
     INTERPRET_OK,
