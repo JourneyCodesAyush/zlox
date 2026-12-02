@@ -151,12 +151,17 @@ pub const Compiler = struct {
         }
     }
 
-    fn binary(self: *Compiler) !void {
-        const operatorType = self.parser.previous.token_type;
-        //   ParseRule* rule = getRule(operatorType);
-        //   parsePrecedence((Precedence)(rule->precedence + 1));
+    fn nextPrecedence(precedence: Precedence) Precedence {
+        return @fromBackingInt(@intCast(@backingInt(precedence) + 1));
+    }
 
-        switch (operatorType) {
+    fn binary(self: *Compiler) !void {
+        const operator_type = self.parser.previous.token_type;
+        const rule = getRule(operator_type);
+
+        try self.parsePrecedence(nextPrecedence(rule.precedence));
+
+        switch (operator_type) {
             .TOKEN_PLUS => try self.emitOpCode(ChunkType.OpCode.OP_ADD),
             .TOKEN_MINUS => try self.emitOpCode(ChunkType.OpCode.OP_SUBTRACT),
             .TOKEN_STAR => try self.emitOpCode(ChunkType.OpCode.OP_MULTIPLY),
