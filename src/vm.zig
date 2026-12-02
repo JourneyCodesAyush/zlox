@@ -91,6 +91,15 @@ pub const VirtualMachine = struct {
                     const value: ValueType.Value = self.readConstant();
                     self.push(value);
                 },
+                .OP_NIL => {
+                    self.push(ValueType.nil_val);
+                },
+                .OP_TRUE => {
+                    self.push(ValueType.boolVal(true));
+                },
+                .OP_FALSE => {
+                    self.push(ValueType.boolVal(false));
+                },
                 .OP_ADD => {
                     _ = try self.binaryOp(.add);
                 },

@@ -78,17 +78,17 @@ pub const Compiler = struct {
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // AND
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // CLASS
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // ELSE
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // FALSE
+        .{ .prefix = literal, .infix = null, .precedence = .PREC_NONE }, // FALSE
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // FOR
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // FUN
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // IF
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // NIL
+        .{ .prefix = literal, .infix = null, .precedence = .PREC_NONE }, // NIL
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // OR
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // PRINT
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // RETURN
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // SUPER
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // THIS
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // TRUE
+        .{ .prefix = literal, .infix = null, .precedence = .PREC_NONE }, // TRUE
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // VAR
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // WHILE
 
@@ -209,6 +209,15 @@ pub const Compiler = struct {
     fn number(self: *Compiler) !void {
         const value = try std.fmt.parseFloat(f64, self.parser.previous.lexeme);
         try self.emitConstant(ValueType.numberVal(value));
+    }
+
+    fn literal(self: *Compiler) !void {
+        switch (self.parser.previous.token_type) {
+            .TOKEN_FALSE => try self.emitOpCode(.OP_FALSE),
+            .TOKEN_NIL => try self.emitOpCode(.OP_NIL),
+            .TOKEN_TRUE => try self.emitOpCode(.OP_TRUE),
+            else => return,
+        }
     }
 
     fn advance(self: *Compiler) void {

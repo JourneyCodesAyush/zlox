@@ -56,7 +56,11 @@ pub fn isNumber(value: Value) bool {
 }
 
 pub fn printValue(writer: *std.Io.Writer, value: Value) !void {
-    try writer.print("{d}", .{asNumber(value)});
+    switch (value.value_type) {
+        .VAL_BOOL => try writer.print("{s}", .{if (value.as.boolean == true) "true" else "false"}),
+        .VAL_NIL => try writer.print("nil", .{}),
+        .VAL_NUMBER => try writer.print("{d}", .{asNumber(value)}),
+    }
 }
 
 pub const ValueArray = struct {
