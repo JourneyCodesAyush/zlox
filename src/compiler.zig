@@ -60,7 +60,7 @@ pub const Compiler = struct {
         .{ .prefix = null, .infix = binary, .precedence = .PREC_FACTOR }, // STAR
 
         // One or two character tokens.
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // BANG
+        .{ .prefix = unary, .infix = null, .precedence = .PREC_NONE }, // BANG
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // BANG_EQUAL
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // EQUAL
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // EQUAL_EQUAL
@@ -146,6 +146,7 @@ pub const Compiler = struct {
         try self.parsePrecedence(.PREC_UNARY);
 
         switch (operatorType) {
+            .TOKEN_BANG => try self.emitOpCode(.OP_NOT),
             .TOKEN_MINUS => try self.emitOpCode(.OP_NEGATE),
             else => unreachable,
         }

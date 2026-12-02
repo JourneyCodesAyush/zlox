@@ -112,6 +112,9 @@ pub const VirtualMachine = struct {
                 .OP_DIVIDE => {
                     _ = try self.binaryOp(.divide);
                 },
+                .OP_NOT => {
+                    self.push(ValueType.boolVal(isFalsey(self.pop())));
+                },
                 .OP_NEGATE => {
                     if (!ValueType.isNumber(self.peek(0))) {
                         try self.runtimeError("Operand must be a number.", .{});
@@ -125,6 +128,10 @@ pub const VirtualMachine = struct {
                 },
             }
         }
+    }
+
+    fn isFalsey(value: ValueType.Value) bool {
+        return ValueType.isNil(value) or (ValueType.isBool(value) and !ValueType.asBool(value));
     }
 
     fn peek(self: *VirtualMachine, distance: usize) ValueType.Value {
