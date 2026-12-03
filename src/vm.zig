@@ -173,6 +173,7 @@ pub const VirtualMachine = struct {
     }
 
     fn peek(self: *VirtualMachine, distance: usize) ValueType.Value {
+        std.debug.assert(self.stack_top > distance);
         return self.stack[self.stack_top - 1 - distance];
     }
 
