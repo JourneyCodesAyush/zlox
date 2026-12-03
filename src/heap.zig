@@ -3,6 +3,7 @@ const ObjectType = @import("object.zig");
 
 pub const Heap = struct {
     allocator: std.mem.Allocator,
+    strings: std.StringHashMapUnmanaged(*ObjectType.ObjString) = .empty,
     objects: ?*ObjectType.Obj = null,
 
     pub fn init(allocator: std.mem.Allocator) Heap {
@@ -19,6 +20,7 @@ pub const Heap = struct {
             current = next;
         }
         self.objects = null;
+        self.strings.deinit(self.allocator);
     }
 
     fn allocateObject(self: *Heap, comptime T: type, obj_type: ObjectType.ObjType) !*T {
@@ -37,9 +39,20 @@ pub const Heap = struct {
         return self.takeString(owned);
     }
 
+    /// On success, `chars` may be freed (if it was already interned)
+    /// Do NOT touch `chars` buffer if this operation was successful
+    /// In case of error, caller still owns the `chars` buffer
     pub fn takeString(self: *Heap, chars: []u8) !*ObjectType.ObjString {
-        const s = try self.allocateObject(ObjectType.ObjString, .OBJ_STRING);
+        if (self.strings.get(chars[0..])) |interned| {
+            self.allocator.free(chars);
+            return interned;
+        }
+        try self.strings.ensureUnusedCapacity(self.allocator, 1); // can fail, nothing consumed yet
+        const s = try self.allocateObject(ObjectType.ObjString, .OBJ_STRING); // can fail, nothing consumed yet
         s.chars = chars;
+
+        self.strings.putAssumeCapacity(s.chars, s); // can't fail now
+
         return s;
     }
 
