@@ -159,6 +159,7 @@ pub const VirtualMachine = struct {
 
         const total = a.chars.len + b.chars.len;
         const buf = try self.allocator.alloc(u8, total);
+        errdefer self.allocator.free(buf);
 
         @memcpy(buf[0..a.chars.len], a.chars);
         @memcpy(buf[a.chars.len..], b.chars);
