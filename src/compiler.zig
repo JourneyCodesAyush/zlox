@@ -129,11 +129,28 @@ pub const Compiler = struct {
 
     pub fn compile(self: *Compiler) !bool {
         try self.advance();
-        try self.expression();
-        try self.consume(ScannerType.TokenType.TOKEN_EOF, "Expect end of expression.");
-
+        while (true) {
+            if (try self.match(.TOKEN_EOF)) break;
+            try self.declaration();
+        }
         try self.endCompiler();
         return !self.parser.had_error;
+    }
+
+    fn declaration(self: *Compiler) !void {
+        try self.statement();
+    }
+
+    fn statement(self: *Compiler) !void {
+        if (try self.match(.TOKEN_PRINT)) {
+            try self.printStatement();
+        }
+    }
+
+    fn printStatement(self: *Compiler) !void {
+        try self.expression();
+        try self.consume(.TOKEN_SEMICOLON, "Expect ';' after value.");
+        try self.emitOpCode(.OP_PRINT);
     }
 
     fn expression(self: *Compiler) !void {

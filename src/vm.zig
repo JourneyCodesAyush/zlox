@@ -145,8 +145,11 @@ pub const VirtualMachine = struct {
                     }
                     self.push(ValueType.numberVal(-ValueType.asNumber(self.pop())));
                 },
-                .OP_RETURN => {
+                .OP_PRINT => {
                     try ValueType.printValue(self.writer, self.pop());
+                    try self.writer.writeByte('\n');
+                },
+                .OP_RETURN => {
                     return .INTERPRET_OK;
                 },
             }
