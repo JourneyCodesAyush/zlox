@@ -105,6 +105,9 @@ pub const VirtualMachine = struct {
                 .OP_FALSE => {
                     self.push(ValueType.boolVal(false));
                 },
+                .OP_POP => {
+                    _ = self.pop();
+                },
                 .OP_EQUAL => {
                     const a = self.pop();
                     const b = self.pop();

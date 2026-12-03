@@ -144,6 +144,8 @@ pub const Compiler = struct {
     fn statement(self: *Compiler) !void {
         if (try self.match(.TOKEN_PRINT)) {
             try self.printStatement();
+        } else {
+            try self.expressionStatement();
         }
     }
 
@@ -151,6 +153,12 @@ pub const Compiler = struct {
         try self.expression();
         try self.consume(.TOKEN_SEMICOLON, "Expect ';' after value.");
         try self.emitOpCode(.OP_PRINT);
+    }
+
+    fn expressionStatement(self: *Compiler) !void {
+        try self.expression();
+        try self.consume(.TOKEN_SEMICOLON, "Expect ';' after expression.");
+        try self.emitOpCode(.OP_POP);
     }
 
     fn expression(self: *Compiler) !void {
