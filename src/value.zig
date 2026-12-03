@@ -102,13 +102,7 @@ pub fn valuesEqual(a: Value, b: Value) bool {
         .VAL_BOOL => return asBool(a) == asBool(b),
         .VAL_NIL => return true,
         .VAL_NUMBER => return asNumber(a) == asNumber(b),
-        .VAL_OBJ => {
-            const aString = asString(a);
-            const bString = asString(b);
-
-            return aString.chars.len == bString.chars.len and
-                std.mem.eql(u8, aString.chars, bString.chars);
-        },
+        .VAL_OBJ => return asObj(a) == asObj(b),
     }
 }
 
