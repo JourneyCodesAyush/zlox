@@ -6,6 +6,8 @@ const DebugType = @import("debug.zig");
 
 const ValueType = @import("value.zig");
 
+const HeapType = @import("heap.zig");
+
 const DEBUG_PRINT_CODE = @import("common.zig").DEBUG_PRINT_CODE;
 
 pub const Parser = struct {
@@ -33,6 +35,7 @@ pub const Compiler = struct {
     scanner: ScannerType.Scanner,
     parser: Parser,
 
+    heap: *HeapType.Heap,
     chunk: *ChunkType.Chunk,
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,
@@ -71,7 +74,7 @@ pub const Compiler = struct {
 
         // Literals.
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // IDENTIFIER
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // STRING
+        .{ .prefix = string, .infix = null, .precedence = .PREC_NONE }, // STRING
         .{ .prefix = number, .infix = null, .precedence = .PREC_NONE }, // NUMBER
 
         // Keywords.
@@ -102,6 +105,7 @@ pub const Compiler = struct {
         writer: *std.Io.Writer,
         scanner: ScannerType.Scanner,
         chunk: *ChunkType.Chunk,
+        heap: *HeapType.Heap,
     ) Compiler {
         const initial_token: ScannerType.Token = .{
             .token_type = .TOKEN_ERROR,
@@ -116,6 +120,7 @@ pub const Compiler = struct {
                 .had_error = false,
                 .panic_mode = false,
             },
+            .heap = heap,
             .chunk = chunk,
             .allocator = allocator,
             .writer = writer,
@@ -220,6 +225,11 @@ pub const Compiler = struct {
                 try infix(self);
             }
         }
+    }
+
+    fn string(self: *Compiler) !void {
+        const objectString = try self.heap.copyString(self.parser.previous.lexeme[1 .. self.parser.previous.lexeme.len - 1]);
+        try self.emitConstant(ValueType.objVal(&objectString.obj));
     }
 
     fn number(self: *Compiler) !void {

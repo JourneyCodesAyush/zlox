@@ -5,6 +5,8 @@ const ScannerType = @import("scanner.zig");
 const DebugType = @import("debug.zig");
 const ValueType = @import("value.zig");
 
+const HeapType = @import("heap.zig");
+
 const DEBUG_TRACE_EXECUTION = @import("common.zig").DEBUG_TRACE_EXECUTION;
 
 pub const InterpretResult = enum {
@@ -17,6 +19,7 @@ pub const VirtualMachine = struct {
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,
     stderr_writer: *std.Io.Writer,
+    heap: HeapType.Heap,
 
     chunk: ?*ChunkType.Chunk = null,
     ip: usize = 0,
@@ -29,11 +32,12 @@ pub const VirtualMachine = struct {
             .allocator = allocator,
             .writer = writer,
             .stderr_writer = stderr_writer,
+            .heap = .init(allocator),
         };
     }
 
     pub fn deinit(self: *VirtualMachine) void {
-        _ = self;
+        self.heap.deinit();
     }
 
     pub fn interpret(self: *VirtualMachine, source: []const u8) !InterpretResult {
@@ -47,6 +51,7 @@ pub const VirtualMachine = struct {
             self.stderr_writer,
             scanner,
             &chunk,
+            &self.heap,
         );
 
         const compiled = try compiler.compile();
@@ -112,7 +117,14 @@ pub const VirtualMachine = struct {
                     _ = try self.binaryOp(.less);
                 },
                 .OP_ADD => {
-                    _ = try self.binaryOp(.add);
+                    if (ValueType.isString(self.peek(0)) and ValueType.isString(self.peek(1))) {
+                        try self.concatenate();
+                    } else if (ValueType.isNumber(self.peek(0)) and ValueType.isNumber(self.peek(1))) {
+                        _ = try self.binaryOp(.add);
+                    } else {
+                        try self.runtimeError("Operands must be two numbers or two strings.", .{});
+                        return .INTERPRET_RUNTIME_ERROR;
+                    }
                 },
                 .OP_SUBTRACT => {
                     _ = try self.binaryOp(.subtract);
@@ -139,6 +151,20 @@ pub const VirtualMachine = struct {
                 },
             }
         }
+    }
+
+    fn concatenate(self: *VirtualMachine) !void {
+        const b = ValueType.asString(self.pop());
+        const a = ValueType.asString(self.pop());
+
+        const total = a.chars.len + b.chars.len;
+        const buf = try self.allocator.alloc(u8, total);
+
+        @memcpy(buf[0..a.chars.len], a.chars);
+        @memcpy(buf[a.chars.len..], b.chars);
+
+        const result = try self.heap.takeString(buf);
+        self.push(ValueType.objVal(&result.obj));
     }
 
     fn isFalsey(value: ValueType.Value) bool {
