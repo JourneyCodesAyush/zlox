@@ -110,8 +110,6 @@ pub fn valuesEqual(a: Value, b: Value) bool {
                 std.mem.eql(u8, aString.chars, bString.chars);
         },
     }
-    // default value
-    return false;
 }
 
 pub fn printValue(writer: *std.Io.Writer, value: Value) !void {
