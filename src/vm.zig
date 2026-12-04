@@ -124,6 +124,13 @@ pub const VirtualMachine = struct {
                     try self.heap.defineGlobal(name, self.peek(0));
                     _ = self.pop();
                 },
+                .OP_SET_GLOBAL => {
+                    const name = readString(self.readConstant());
+                    if (!try self.heap.setGlobal(name, self.peek(0))) {
+                        try self.runtimeError("Undefined variable '{s}'.", .{name.chars});
+                        return .INTERPRET_RUNTIME_ERROR;
+                    }
+                },
                 .OP_EQUAL => {
                     const a = self.pop();
                     const b = self.pop();

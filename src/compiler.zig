@@ -201,7 +201,12 @@ pub const Compiler = struct {
 
     fn namedVariable(self: *Compiler) !void {
         const arg = try self.identifierConstant();
-        try self.emitBytes(.OP_GET_GLOBAL, arg);
+        if (try self.match(.TOKEN_EQUAL)) {
+            try self.expression();
+            try self.emitBytes(.OP_SET_GLOBAL, arg);
+        } else {
+            try self.emitBytes(.OP_GET_GLOBAL, arg);
+        }
     }
 
     fn expression(self: *Compiler) !void {
