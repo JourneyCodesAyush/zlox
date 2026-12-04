@@ -139,6 +139,9 @@ pub const Compiler = struct {
 
     fn declaration(self: *Compiler) !void {
         try self.statement();
+        if (self.parser.panic_mode) {
+            try self.synchronize();
+        }
     }
 
     fn statement(self: *Compiler) !void {
@@ -323,6 +326,22 @@ pub const Compiler = struct {
 
         try self.advance();
         return true;
+    }
+
+    fn synchronize(self: *Compiler) !void {
+        self.parser.panic_mode = false;
+        while (self.parser.current.token_type != .TOKEN_EOF) {
+            if (self.parser.previous.token_type == .TOKEN_SEMICOLON) {
+                return;
+            }
+            switch (self.parser.current.token_type) {
+                .TOKEN_CLASS, .TOKEN_FUN, .TOKEN_VAR, .TOKEN_FOR, .TOKEN_IF, .TOKEN_WHILE, .TOKEN_PRINT, .TOKEN_RETURN => return,
+                else => {
+                    // do nothing
+                },
+            }
+            try self.advance();
+        }
     }
 
     fn emitOpCode(
