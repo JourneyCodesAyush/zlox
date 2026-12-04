@@ -40,7 +40,7 @@ pub const Compiler = struct {
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,
 
-    const ParseFn = *const fn (*Compiler) anyerror!void;
+    const ParseFn = *const fn (*Compiler, bool) anyerror!void;
 
     const ParseRule = struct {
         prefix: ?ParseFn,
@@ -195,13 +195,13 @@ pub const Compiler = struct {
         return try self.makeConstant(ValueType.objVal(&string_object.obj));
     }
 
-    fn variable(self: *Compiler) !void {
-        try self.namedVariable();
+    fn variable(self: *Compiler, can_assign: bool) !void {
+        try self.namedVariable(can_assign);
     }
 
-    fn namedVariable(self: *Compiler) !void {
+    fn namedVariable(self: *Compiler, can_assign: bool) !void {
         const arg = try self.identifierConstant();
-        if (try self.match(.TOKEN_EQUAL)) {
+        if (can_assign and try self.match(.TOKEN_EQUAL)) {
             try self.expression();
             try self.emitBytes(.OP_SET_GLOBAL, arg);
         } else {
@@ -213,12 +213,12 @@ pub const Compiler = struct {
         try self.parsePrecedence(Precedence.PREC_ASSIGNMENT);
     }
 
-    fn grouping(self: *Compiler) !void {
+    fn grouping(self: *Compiler, _: bool) !void {
         try self.expression();
         try self.consume(.TOKEN_RIGHT_PAREN, "Expect ')' after expression.");
     }
 
-    fn unary(self: *Compiler) !void {
+    fn unary(self: *Compiler, _: bool) !void {
         const operatorType = self.parser.previous.token_type;
 
         try self.parsePrecedence(.PREC_UNARY);
@@ -234,7 +234,7 @@ pub const Compiler = struct {
         return @fromBackingInt(@intCast(@backingInt(precedence) + 1));
     }
 
-    fn binary(self: *Compiler) !void {
+    fn binary(self: *Compiler, _: bool) !void {
         const operator_type = self.parser.previous.token_type;
         const rule = getRule(operator_type);
 
@@ -274,10 +274,12 @@ pub const Compiler = struct {
     ) !void {
         try self.advance();
 
+        const can_assign = @backingInt(precedence) <= @backingInt(Precedence.PREC_ASSIGNMENT);
+
         const rule = getRule(self.parser.previous.token_type);
 
         if (rule.prefix) |prefix| {
-            try prefix(self);
+            try prefix(self, can_assign);
         } else {
             try self.errorAt("Expect expression.");
             return;
@@ -295,22 +297,26 @@ pub const Compiler = struct {
             );
 
             if (infix_rule.infix) |infix| {
-                try infix(self);
+                try infix(self, can_assign);
             }
+        }
+
+        if (can_assign and try self.match(.TOKEN_EQUAL)) {
+            try self.errorAt("Invalid assignment target.");
         }
     }
 
-    fn string(self: *Compiler) !void {
+    fn string(self: *Compiler, _: bool) !void {
         const objectString = try self.heap.copyString(self.parser.previous.lexeme[1 .. self.parser.previous.lexeme.len - 1]);
         try self.emitConstant(ValueType.objVal(&objectString.obj));
     }
 
-    fn number(self: *Compiler) !void {
+    fn number(self: *Compiler, _: bool) !void {
         const value = try std.fmt.parseFloat(f64, self.parser.previous.lexeme);
         try self.emitConstant(ValueType.numberVal(value));
     }
 
-    fn literal(self: *Compiler) !void {
+    fn literal(self: *Compiler, _: bool) !void {
         switch (self.parser.previous.token_type) {
             .TOKEN_FALSE => try self.emitOpCode(.OP_FALSE),
             .TOKEN_NIL => try self.emitOpCode(.OP_NIL),
