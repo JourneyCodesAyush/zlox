@@ -1,9 +1,11 @@
 const std = @import("std");
 const ObjectType = @import("object.zig");
+const ValueType = @import("value.zig");
 
 pub const Heap = struct {
     allocator: std.mem.Allocator,
     strings: std.StringHashMapUnmanaged(*ObjectType.ObjString) = .empty,
+    globals: std.StringHashMapUnmanaged(ValueType.Value) = .empty,
     objects: ?*ObjectType.Obj = null,
 
     pub fn init(allocator: std.mem.Allocator) Heap {
@@ -21,6 +23,7 @@ pub const Heap = struct {
         }
         self.objects = null;
         self.strings.deinit(self.allocator);
+        self.globals.deinit(self.allocator);
     }
 
     fn allocateObject(self: *Heap, comptime T: type, obj_type: ObjectType.ObjType) !*T {
@@ -54,6 +57,18 @@ pub const Heap = struct {
         self.strings.putAssumeCapacity(s.chars, s); // can't fail now
 
         return s;
+    }
+
+    pub fn defineGlobal(
+        self: *Heap,
+        name: *ObjectType.ObjString,
+        value: ValueType.Value,
+    ) !void {
+        try self.globals.put(self.allocator, name.chars, value);
+    }
+
+    pub fn getGlobal(self: *Heap, name: *ObjectType.ObjString) ?ValueType.Value {
+        return self.globals.get(name.chars);
     }
 
     fn freeObject(self: *Heap, obj: *ObjectType.Obj) void {
