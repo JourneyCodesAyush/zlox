@@ -71,6 +71,16 @@ pub const Heap = struct {
         return self.globals.get(name.chars);
     }
 
+    pub fn setGlobal(self: *Heap, name: *ObjectType.ObjString, value: ValueType.Value) !bool {
+        if (!self.globals.contains(name.chars)) {
+            return false;
+        }
+
+        try self.globals.put(self.allocator, name.chars, value);
+
+        return true;
+    }
+
     fn freeObject(self: *Heap, obj: *ObjectType.Obj) void {
         switch (obj.obj_type) {
             .OBJ_STRING => {
