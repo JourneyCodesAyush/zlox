@@ -4,6 +4,7 @@ const CompilerType = @import("compiler.zig");
 const ScannerType = @import("scanner.zig");
 const DebugType = @import("debug.zig");
 const ValueType = @import("value.zig");
+const ObjectType = @import("object.zig");
 
 const HeapType = @import("heap.zig");
 
@@ -108,6 +109,21 @@ pub const VirtualMachine = struct {
                 .OP_POP => {
                     _ = self.pop();
                 },
+                .OP_GET_GLOBAL => {
+                    const name = readString(self.readConstant());
+
+                    const value = (self.heap.getGlobal(name)) orelse {
+                        try self.runtimeError("Undefined variable '{s}'", .{name.chars});
+                        return .INTERPRET_RUNTIME_ERROR;
+                    };
+
+                    self.push(value);
+                },
+                .OP_DEFINE_GLOBAL => {
+                    const name = readString(self.readConstant());
+                    try self.heap.defineGlobal(name, self.peek(0));
+                    _ = self.pop();
+                },
                 .OP_EQUAL => {
                     const a = self.pop();
                     const b = self.pop();
@@ -172,6 +188,10 @@ pub const VirtualMachine = struct {
 
         const result = try self.heap.takeString(buf);
         self.push(ValueType.objVal(&result.obj));
+    }
+
+    fn readString(value: ValueType.Value) *ObjectType.ObjString {
+        return ValueType.asString(value);
     }
 
     fn isFalsey(value: ValueType.Value) bool {

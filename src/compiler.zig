@@ -73,7 +73,7 @@ pub const Compiler = struct {
         .{ .prefix = null, .infix = binary, .precedence = .PREC_COMPARISON }, // LESS_EQUAL
 
         // Literals.
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // IDENTIFIER
+        .{ .prefix = variable, .infix = null, .precedence = .PREC_NONE }, // IDENTIFIER
         .{ .prefix = string, .infix = null, .precedence = .PREC_NONE }, // STRING
         .{ .prefix = number, .infix = null, .precedence = .PREC_NONE }, // NUMBER
 
@@ -138,7 +138,11 @@ pub const Compiler = struct {
     }
 
     fn declaration(self: *Compiler) !void {
-        try self.statement();
+        if (try self.match(.TOKEN_VAR)) {
+            try self.varDeclaration();
+        } else {
+            try self.statement();
+        }
         if (self.parser.panic_mode) {
             try self.synchronize();
         }
@@ -162,6 +166,42 @@ pub const Compiler = struct {
         try self.expression();
         try self.consume(.TOKEN_SEMICOLON, "Expect ';' after expression.");
         try self.emitOpCode(.OP_POP);
+    }
+
+    fn varDeclaration(self: *Compiler) !void {
+        const global = try self.parseVariable("Expect variable name.");
+        if (try self.match(.TOKEN_EQUAL)) {
+            try self.expression();
+        } else {
+            try self.emitOpCode(.OP_NIL);
+        }
+        try self.consume(.TOKEN_SEMICOLON, "Expect ';' after variable declaration.");
+
+        try self.defineVariable(global);
+    }
+
+    fn parseVariable(self: *Compiler, error_message: []const u8) !u8 {
+        try self.consume(.TOKEN_IDENTIFIER, error_message);
+        return try self.identifierConstant();
+    }
+
+    fn defineVariable(self: *Compiler, global: u8) !void {
+        try self.emitBytes(.OP_DEFINE_GLOBAL, global);
+    }
+
+    fn identifierConstant(self: *Compiler) !u8 {
+        const string_object = try self.heap.copyString(self.parser.previous.lexeme);
+
+        return try self.makeConstant(ValueType.objVal(&string_object.obj));
+    }
+
+    fn variable(self: *Compiler) !void {
+        try self.namedVariable();
+    }
+
+    fn namedVariable(self: *Compiler) !void {
+        const arg = try self.identifierConstant();
+        try self.emitBytes(.OP_GET_GLOBAL, arg);
     }
 
     fn expression(self: *Compiler) !void {

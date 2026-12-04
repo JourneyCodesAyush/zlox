@@ -36,7 +36,7 @@ pub const Disassembler = struct {
 
         const instruction: ChunkType.OpCode = @fromBackingInt(@intCast(chunk.code.items[offset]));
         switch (instruction) {
-            .OP_CONSTANT => {
+            .OP_CONSTANT, .OP_GET_GLOBAL, .OP_DEFINE_GLOBAL => {
                 return try self.constantInstruction(
                     chunk,
                     @tagName(instruction),
