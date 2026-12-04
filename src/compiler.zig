@@ -281,7 +281,7 @@ pub const Compiler = struct {
         if (rule.prefix) |prefix| {
             try prefix(self, can_assign);
         } else {
-            try self.errorAt("Expect expression.");
+            try self.errorAt(self.parser.previous, "Expect expression.");
             return;
         }
 
@@ -302,7 +302,7 @@ pub const Compiler = struct {
         }
 
         if (can_assign and try self.match(.TOKEN_EQUAL)) {
-            try self.errorAt("Invalid assignment target.");
+            try self.errorAt(self.parser.current, "Invalid assignment target.");
         }
     }
 
@@ -338,21 +338,21 @@ pub const Compiler = struct {
     }
 
     fn errorAtCurrent(self: *Compiler, message: []const u8) !void {
-        try self.errorAt(message);
+        try self.errorAt(self.parser.current, message);
     }
 
-    fn errorAt(self: *Compiler, message: []const u8) !void {
+    fn errorAt(self: *Compiler, token: ScannerType.Token, message: []const u8) !void {
         if (self.parser.panic_mode) return;
 
         self.parser.panic_mode = true;
-        try self.writer.print("[line {d}] Error", .{self.parser.current.line});
+        try self.writer.print("[line {d}] Error", .{token.line});
 
-        if (self.parser.current.token_type == .TOKEN_EOF) {
+        if (token.token_type == .TOKEN_EOF) {
             try self.writer.print(" at end", .{});
-        } else if (self.parser.current.token_type == .TOKEN_ERROR) {
+        } else if (token.token_type == .TOKEN_ERROR) {
             // Nothing.
         } else {
-            try self.writer.print(" at '{s}'", .{self.parser.current.lexeme});
+            try self.writer.print(" at '{s}'", .{token.lexeme});
         }
 
         try self.writer.print(": {s}\n", .{message});
@@ -436,7 +436,7 @@ pub const Compiler = struct {
     fn makeConstant(self: *Compiler, value: ValueType.Value) !u8 {
         const constant = try self.chunk.addConstant(self.allocator, value);
         if (constant > std.math.maxInt(u8)) {
-            try self.errorAt("Too many constants in one chunk.");
+            try self.errorAtCurrent("Too many constants in one chunk.");
             return 0;
         }
         return @intCast(constant);
