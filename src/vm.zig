@@ -183,6 +183,16 @@ pub const VirtualMachine = struct {
                     try ValueType.printValue(self.writer, self.pop());
                     try self.writer.writeByte('\n');
                 },
+                .OP_JUMP => {
+                    const offset = self.readShort();
+                    self.ip += offset;
+                },
+                .OP_JUMP_IF_FALSE => {
+                    const offset = self.readShort();
+                    if (isFalsey(self.peek(0))) {
+                        self.ip += offset;
+                    }
+                },
                 .OP_RETURN => {
                     return .INTERPRET_OK;
                 },
@@ -207,6 +217,13 @@ pub const VirtualMachine = struct {
 
     fn readString(value: ValueType.Value) *ObjectType.ObjString {
         return ValueType.asString(value);
+    }
+
+    fn readShort(self: *VirtualMachine) u16 {
+        const high = self.readByte();
+        const low = self.readByte();
+
+        return (@as(u16, high) << 8 | @as(u16, low));
     }
 
     fn isFalsey(value: ValueType.Value) bool {

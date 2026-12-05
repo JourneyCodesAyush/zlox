@@ -164,6 +164,8 @@ pub const Compiler = struct {
     fn statement(self: *Compiler) !void {
         if (try self.match(.TOKEN_PRINT)) {
             try self.printStatement();
+        } else if (try self.match(.TOKEN_IF)) {
+            try self.ifStatement();
         } else if (try self.match(.TOKEN_LEFT_BRACE)) {
             self.beginScope();
             try self.block();
@@ -177,6 +179,44 @@ pub const Compiler = struct {
         try self.expression();
         try self.consume(.TOKEN_SEMICOLON, "Expect ';' after value.");
         try self.emitOpCode(.OP_PRINT);
+    }
+
+    fn ifStatement(self: *Compiler) anyerror!void {
+        try self.consume(.TOKEN_LEFT_PAREN, "Expect '(' after 'if'.");
+        try self.expression();
+        try self.consume(.TOKEN_RIGHT_PAREN, "Expect ')' after condition.");
+
+        const thenJump = try self.emitJump(.OP_JUMP_IF_FALSE);
+        try self.emitOpCode(.OP_POP);
+        try self.statement();
+
+        const elseJump = try self.emitJump(.OP_JUMP);
+
+        try self.patchJump(thenJump);
+        try self.emitOpCode(.OP_POP);
+
+        if (try self.match(.TOKEN_ELSE)) try self.statement();
+
+        try self.patchJump(elseJump);
+    }
+
+    fn emitJump(self: *Compiler, instruction: ChunkType.OpCode) !usize {
+        try self.emitOpCode(instruction);
+        try self.emitByte(0xff);
+        try self.emitByte(0xff);
+
+        return self.chunk.code.items.len - 2;
+    }
+
+    fn patchJump(self: *Compiler, offset: usize) !void {
+        const jump = self.chunk.code.items.len - offset - 2;
+        if (jump > std.math.maxInt(u16)) {
+            try self.errorAt(self.parser.previous, "Too much code to jump over.");
+            return;
+        }
+
+        self.chunk.code.items[offset] = @intCast((jump >> 8) & 0xff);
+        self.chunk.code.items[offset + 1] = @intCast(jump & 0xff);
     }
 
     fn expressionStatement(self: *Compiler) !void {

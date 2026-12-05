@@ -49,6 +49,9 @@ pub const Disassembler = struct {
             .OP_NIL, .OP_TRUE, .OP_FALSE, .OP_POP, .OP_EQUAL, .OP_GREATER, .OP_LESS, .OP_ADD, .OP_SUBTRACT, .OP_MULTIPLY, .OP_DIVIDE, .OP_NOT, .OP_NEGATE, .OP_PRINT, .OP_RETURN => {
                 return try self.simpleInstruction(@tagName(instruction), offset);
             },
+            .OP_JUMP, .OP_JUMP_IF_FALSE => {
+                return try self.jumpInstruction(@tagName(instruction), 1, chunk, offset);
+            },
         }
     }
 
@@ -61,6 +64,22 @@ pub const Disassembler = struct {
         const slot = chunk.code.items[offset + 1];
         try self.writer.print("{s:<16} {d:0>4}\n", .{ name, slot });
         return offset + 2;
+    }
+
+    fn jumpInstruction(self: *Disassembler, name: []const u8, sign: i32, chunk: ChunkType.Chunk, offset: usize) !usize {
+        const high = chunk.code.items[offset + 1];
+        const low = chunk.code.items[offset + 2];
+
+        const jump = (@as(u16, high) << 8) | low;
+
+        const destination: i64 =
+            @as(i64, @intCast(offset)) +
+            3 +
+            @as(i64, sign) * @as(i64, jump);
+
+        try self.writer.print("{s:<16} {d:0>4} -> {d}\n", .{ name, offset, destination });
+
+        return offset + 3;
     }
 
     fn constantInstruction(self: *Disassembler, chunk: ChunkType.Chunk, name: []const u8, offset: usize) !usize {
