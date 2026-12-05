@@ -164,6 +164,8 @@ pub const Compiler = struct {
     fn statement(self: *Compiler) !void {
         if (try self.match(.TOKEN_PRINT)) {
             try self.printStatement();
+        } else if (try self.match(.TOKEN_FOR)) {
+            try self.forStatement();
         } else if (try self.match(.TOKEN_IF)) {
             try self.ifStatement();
         } else if (try self.match(.TOKEN_WHILE)) {
@@ -201,6 +203,70 @@ pub const Compiler = struct {
 
         try self.patchJump(exit_jump);
         try self.emitOpCode(.OP_POP);
+    }
+
+    /// Work-around `anyerror` to break dependency loop
+    ///
+    /// TODO: replace with an exhaustive error-set
+    fn forStatement(self: *Compiler) anyerror!void {
+        // syntatic-sugar over `while` loops
+        // for(var i = 0;i < 5;i+=1)
+        // same as
+        // {
+        //  var i = 0;
+        //  while(i < 5) {
+        //      i += 1;
+        //   }
+        // }
+
+        self.beginScope();
+
+        try self.consume(.TOKEN_LEFT_PAREN, "Expect '(' after 'for'.");
+
+        if (try self.match(.TOKEN_SEMICOLON)) {
+            // no initializer
+        } else if (try self.match(.TOKEN_VAR)) {
+            try self.varDeclaration();
+        } else {
+            try self.expressionStatement();
+        }
+
+        var loop_start = self.chunk.code.items.len;
+
+        var exit_jump: ?usize = null;
+        if (!try self.match(.TOKEN_SEMICOLON)) {
+            try self.expression();
+            try self.consume(.TOKEN_SEMICOLON, "Expect ';' after loop condition.");
+
+            // jump out of the loop if the condition is false
+            exit_jump = try self.emitJump(.OP_JUMP_IF_FALSE);
+            try self.emitOpCode(.OP_POP);
+        }
+
+        if (!try self.match(.TOKEN_RIGHT_PAREN)) {
+            const body_jump = try self.emitJump(.OP_JUMP);
+            const increment_start = self.chunk.code.items.len;
+
+            try self.expression();
+
+            try self.emitOpCode(.OP_POP);
+            try self.consume(.TOKEN_RIGHT_PAREN, "Expect ')' after for clauses.");
+
+            try self.emitLoop(loop_start);
+
+            loop_start = increment_start;
+            try self.patchJump(body_jump);
+        }
+
+        try self.statement();
+        try self.emitLoop(loop_start);
+
+        if (exit_jump) |jump| {
+            try self.patchJump(jump);
+            try self.emitOpCode(.OP_POP); // Condition
+        }
+
+        try self.endScope();
     }
 
     fn ifStatement(self: *Compiler) anyerror!void {
