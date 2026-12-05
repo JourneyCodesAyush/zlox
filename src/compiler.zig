@@ -91,7 +91,7 @@ pub const Compiler = struct {
         .{ .prefix = number, .infix = null, .precedence = .PREC_NONE }, // NUMBER
 
         // Keywords.
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // AND
+        .{ .prefix = null, .infix = logicalAnd, .precedence = .PREC_AND }, // AND
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // CLASS
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // ELSE
         .{ .prefix = literal, .infix = null, .precedence = .PREC_NONE }, // FALSE
@@ -99,7 +99,7 @@ pub const Compiler = struct {
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // FUN
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // IF
         .{ .prefix = literal, .infix = null, .precedence = .PREC_NONE }, // NIL
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // OR
+        .{ .prefix = null, .infix = logicalOr, .precedence = .PREC_OR }, // OR
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // PRINT
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // RETURN
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // SUPER
@@ -217,6 +217,24 @@ pub const Compiler = struct {
 
         self.chunk.code.items[offset] = @intCast((jump >> 8) & 0xff);
         self.chunk.code.items[offset + 1] = @intCast(jump & 0xff);
+    }
+
+    fn logicalAnd(self: *Compiler, _: bool) !void {
+        const end_jump = try self.emitJump(.OP_JUMP_IF_FALSE);
+        try self.emitOpCode(.OP_POP);
+        try self.parsePrecedence(.PREC_AND);
+        try self.patchJump(end_jump);
+    }
+
+    fn logicalOr(self: *Compiler, _: bool) !void {
+        const else_jump = try self.emitJump(.OP_JUMP_IF_FALSE);
+        const end_jump = try self.emitJump(.OP_JUMP);
+
+        try self.patchJump(else_jump);
+        try self.emitOpCode(.OP_POP);
+
+        try self.parsePrecedence(.PREC_OR);
+        try self.patchJump(end_jump);
     }
 
     fn expressionStatement(self: *Compiler) !void {
