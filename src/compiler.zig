@@ -10,6 +10,17 @@ const HeapType = @import("heap.zig");
 
 const DEBUG_PRINT_CODE = @import("common.zig").DEBUG_PRINT_CODE;
 
+const Local = struct {
+    name: ScannerType.Token,
+    depth: ?u32, // null = declared but not yet initialized
+};
+
+const Scope = struct {
+    locals: [256]Local = undefined,
+    count: usize = 0,
+    depth: u32 = 0,
+};
+
 pub const Parser = struct {
     current: ScannerType.Token,
     previous: ScannerType.Token,
@@ -39,6 +50,8 @@ pub const Compiler = struct {
     chunk: *ChunkType.Chunk,
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,
+
+    scope: Scope = .{},
 
     const ParseFn = *const fn (*Compiler, bool) anyerror!void;
 
@@ -151,6 +164,10 @@ pub const Compiler = struct {
     fn statement(self: *Compiler) !void {
         if (try self.match(.TOKEN_PRINT)) {
             try self.printStatement();
+        } else if (try self.match(.TOKEN_LEFT_BRACE)) {
+            self.beginScope();
+            try self.block();
+            try self.endScope();
         } else {
             try self.expressionStatement();
         }
@@ -168,6 +185,32 @@ pub const Compiler = struct {
         try self.emitOpCode(.OP_POP);
     }
 
+    fn beginScope(self: *Compiler) void {
+        self.scope.depth += 1;
+    }
+
+    /// Work-around `anyerror` to break dependency loop
+    ///
+    /// TODO: replace with an exhaustive error-set
+    fn block(self: *Compiler) anyerror!void {
+        while (!self.check(.TOKEN_RIGHT_BRACE) and !self.check(.TOKEN_EOF)) {
+            try self.declaration();
+        }
+        try self.consume(.TOKEN_RIGHT_BRACE, "Expect '}' after block.");
+    }
+
+    fn endScope(self: *Compiler) !void {
+        self.scope.depth -= 1;
+
+        while (self.scope.count > 0) {
+            const depth = self.scope.locals[self.scope.count - 1].depth orelse break;
+            if (depth <= self.scope.depth) break;
+
+            try self.emitOpCode(.OP_POP);
+            self.scope.count -= 1;
+        }
+    }
+
     fn varDeclaration(self: *Compiler) !void {
         const global = try self.parseVariable("Expect variable name.");
         if (try self.match(.TOKEN_EQUAL)) {
@@ -182,11 +225,59 @@ pub const Compiler = struct {
 
     fn parseVariable(self: *Compiler, error_message: []const u8) !u8 {
         try self.consume(.TOKEN_IDENTIFIER, error_message);
+
+        try self.declareVariable();
+        if (self.scope.depth > 0) {
+            return 0;
+        }
+
         return try self.identifierConstant();
     }
 
+    fn declareVariable(self: *Compiler) !void {
+        if (self.scope.depth == 0) {
+            return;
+        }
+
+        var i = self.scope.count;
+        while (i > 0) {
+            i -= 1;
+            const local = &self.scope.locals[i];
+            if (local.depth) |d| {
+                if (d < self.scope.depth) break;
+            }
+            if (identifiersEqual(self.parser.previous, local.name)) {
+                try self.errorAt(self.parser.previous, "Already a variable with this name in this scope.");
+            }
+        }
+
+        try self.addLocal(self.parser.previous);
+    }
+
+    fn identifiersEqual(a: ScannerType.Token, b: ScannerType.Token) bool {
+        if (a.lexeme.len != b.lexeme.len) return false;
+        return std.mem.eql(u8, a.lexeme, b.lexeme);
+    }
+
+    fn addLocal(self: *Compiler, name: ScannerType.Token) !void {
+        if (self.scope.count == self.scope.locals.len) {
+            try self.errorAt(self.parser.previous, "Too many local variables in function.");
+            return;
+        }
+        self.scope.locals[self.scope.count] = .{ .name = name, .depth = null };
+        self.scope.count += 1;
+    }
+
     fn defineVariable(self: *Compiler, global: u8) !void {
+        if (self.scope.depth > 0) {
+            self.markInitialized();
+            return;
+        }
         try self.emitBytes(.OP_DEFINE_GLOBAL, global);
+    }
+
+    fn markInitialized(self: *Compiler) void {
+        self.scope.locals[self.scope.count - 1].depth = self.scope.depth;
     }
 
     fn identifierConstant(self: *Compiler) !u8 {
@@ -200,13 +291,44 @@ pub const Compiler = struct {
     }
 
     fn namedVariable(self: *Compiler, can_assign: bool) !void {
-        const arg = try self.identifierConstant();
+        var arg: u8 = undefined;
+
+        var get_op: ChunkType.OpCode = undefined;
+        var set_op: ChunkType.OpCode = undefined;
+
+        if (try self.resolveLocal(self.parser.previous)) |slot| {
+            arg = slot;
+            get_op = .OP_GET_LOCAL;
+            set_op = .OP_SET_LOCAL;
+        } else {
+            arg = try self.identifierConstant();
+            get_op = .OP_GET_GLOBAL;
+            set_op = .OP_SET_GLOBAL;
+        }
+
         if (can_assign and try self.match(.TOKEN_EQUAL)) {
             try self.expression();
-            try self.emitBytes(.OP_SET_GLOBAL, arg);
+            try self.emitOpCode(set_op);
+            try self.emitByte(arg);
         } else {
-            try self.emitBytes(.OP_GET_GLOBAL, arg);
+            try self.emitOpCode(get_op);
+            try self.emitByte(arg);
         }
+    }
+
+    fn resolveLocal(self: *Compiler, name: ScannerType.Token) !?u8 {
+        var i = self.scope.count;
+        while (i > 0) {
+            i -= 1;
+            const local = &self.scope.locals[i];
+            if (identifiersEqual(name, local.name)) {
+                if (local.depth == null) {
+                    try self.errorAt(self.parser.previous, "Can't read local variable in its own initializer.");
+                }
+                return @intCast(i);
+            }
+        }
+        return null;
     }
 
     fn expression(self: *Compiler) !void {
