@@ -193,6 +193,10 @@ pub const VirtualMachine = struct {
                         self.ip += offset;
                     }
                 },
+                .OP_LOOP => {
+                    const offset = self.readShort();
+                    self.ip -= offset;
+                },
                 .OP_RETURN => {
                     return .INTERPRET_OK;
                 },

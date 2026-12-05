@@ -166,6 +166,8 @@ pub const Compiler = struct {
             try self.printStatement();
         } else if (try self.match(.TOKEN_IF)) {
             try self.ifStatement();
+        } else if (try self.match(.TOKEN_WHILE)) {
+            try self.whileStatement();
         } else if (try self.match(.TOKEN_LEFT_BRACE)) {
             self.beginScope();
             try self.block();
@@ -179,6 +181,26 @@ pub const Compiler = struct {
         try self.expression();
         try self.consume(.TOKEN_SEMICOLON, "Expect ';' after value.");
         try self.emitOpCode(.OP_PRINT);
+    }
+
+    /// Work-around `anyerror` to break dependency loop
+    ///
+    /// TODO: replace with an exhaustive error-set
+    fn whileStatement(self: *Compiler) anyerror!void {
+        const loop_start = self.chunk.code.items.len;
+
+        try self.consume(.TOKEN_LEFT_PAREN, "Expect '(' after 'while'.");
+        try self.expression();
+        try self.consume(.TOKEN_RIGHT_PAREN, "Expect ')' after condition.");
+
+        const exit_jump = try self.emitJump(.OP_JUMP_IF_FALSE);
+        try self.emitOpCode(.OP_POP);
+        try self.statement();
+
+        try self.emitLoop(loop_start);
+
+        try self.patchJump(exit_jump);
+        try self.emitOpCode(.OP_POP);
     }
 
     fn ifStatement(self: *Compiler) anyerror!void {
@@ -198,6 +220,19 @@ pub const Compiler = struct {
         if (try self.match(.TOKEN_ELSE)) try self.statement();
 
         try self.patchJump(elseJump);
+    }
+
+    fn emitLoop(self: *Compiler, loop_start: usize) !void {
+        try self.emitOpCode(.OP_LOOP);
+
+        const offset = self.chunk.code.items.len - loop_start + 2;
+        if (offset > std.math.maxInt(u16)) {
+            try self.errorAt(self.parser.previous, "Loop body too large.");
+            return;
+        }
+
+        try self.emitByte(@intCast((offset >> 8) & 0xff));
+        try self.emitByte(@intCast(offset & 0xff));
     }
 
     fn emitJump(self: *Compiler, instruction: ChunkType.OpCode) !usize {

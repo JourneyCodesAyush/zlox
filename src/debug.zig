@@ -52,6 +52,9 @@ pub const Disassembler = struct {
             .OP_JUMP, .OP_JUMP_IF_FALSE => {
                 return try self.jumpInstruction(@tagName(instruction), 1, chunk, offset);
             },
+            .OP_LOOP => {
+                return try self.jumpInstruction(@tagName(instruction), -1, chunk, offset);
+            },
         }
     }
 
