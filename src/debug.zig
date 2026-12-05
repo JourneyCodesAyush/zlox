@@ -43,6 +43,9 @@ pub const Disassembler = struct {
                     offset,
                 );
             },
+            .OP_GET_LOCAL, .OP_SET_LOCAL => {
+                return try self.byteInstruction(@tagName(instruction), chunk, offset);
+            },
             .OP_NIL, .OP_TRUE, .OP_FALSE, .OP_POP, .OP_EQUAL, .OP_GREATER, .OP_LESS, .OP_ADD, .OP_SUBTRACT, .OP_MULTIPLY, .OP_DIVIDE, .OP_NOT, .OP_NEGATE, .OP_PRINT, .OP_RETURN => {
                 return try self.simpleInstruction(@tagName(instruction), offset);
             },
@@ -52,6 +55,12 @@ pub const Disassembler = struct {
     fn simpleInstruction(self: *Disassembler, name: []const u8, offset: usize) !usize {
         try self.writer.print("{s} \n", .{name});
         return offset + 1;
+    }
+
+    fn byteInstruction(self: *Disassembler, name: []const u8, chunk: ChunkType.Chunk, offset: usize) !usize {
+        const slot = chunk.code.items[offset + 1];
+        try self.writer.print("{s:<16} {d:0>4}\n", .{ name, slot });
+        return offset + 2;
     }
 
     fn constantInstruction(self: *Disassembler, chunk: ChunkType.Chunk, name: []const u8, offset: usize) !usize {

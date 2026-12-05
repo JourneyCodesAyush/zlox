@@ -109,6 +109,14 @@ pub const VirtualMachine = struct {
                 .OP_POP => {
                     _ = self.pop();
                 },
+                .OP_GET_LOCAL => {
+                    const slot = self.readByte();
+                    self.push(self.stack[slot]);
+                },
+                .OP_SET_LOCAL => {
+                    const slot = self.readByte();
+                    self.stack[slot] = self.peek(0);
+                },
                 .OP_GET_GLOBAL => {
                     const name = readString(self.readConstant());
 
