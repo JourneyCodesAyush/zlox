@@ -206,7 +206,16 @@ pub const VirtualMachine = struct {
                     if (!try self.callValue(self.peek(arg_count), arg_count)) return .INTERPRET_RUNTIME_ERROR;
                 },
                 .OP_RETURN => {
-                    return .INTERPRET_OK;
+                    const result = self.pop();
+                    const slots = self.currentFrame().slots;
+                    self.frame_count -= 1;
+
+                    if (self.frame_count == 0) {
+                        _ = self.pop();
+                        return .INTERPRET_OK;
+                    }
+                    self.stack_top = slots;
+                    self.push(result);
                 },
             }
         }

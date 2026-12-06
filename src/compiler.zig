@@ -210,6 +210,8 @@ pub const Compiler = struct {
             try self.forStatement();
         } else if (try self.match(.TOKEN_IF)) {
             try self.ifStatement();
+        } else if (try self.match(.TOKEN_RETURN)) {
+            try self.returnStatement();
         } else if (try self.match(.TOKEN_WHILE)) {
             try self.whileStatement();
         } else if (try self.match(.TOKEN_LEFT_BRACE)) {
@@ -225,6 +227,19 @@ pub const Compiler = struct {
         try self.expression();
         try self.consume(.TOKEN_SEMICOLON, "Expect ';' after value.");
         try self.emitOpCode(.OP_PRINT);
+    }
+
+    fn returnStatement(self: *Compiler) !void {
+        if (self.scope.function_type == .TYPE_SCRIPT) {
+            try self.errorAt(self.parser.previous, "Can't return from top-level code.");
+        }
+        if (try self.match(.TOKEN_SEMICOLON)) {
+            try self.emitReturn();
+        } else {
+            try self.expression();
+            try self.consume(.TOKEN_SEMICOLON, "Expect ';' after return value.");
+            try self.emitOpCode(.OP_RETURN);
+        }
     }
 
     /// Work-around `anyerror` to break dependency loop
