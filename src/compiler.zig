@@ -17,12 +17,35 @@ const Local = struct {
 };
 
 const Scope = struct {
+    enclosing: ?*Scope,
     function: *ObjectType.ObjFunction,
-    function_type: FunctionType = .TYPE_SCRIPT,
+    function_type: FunctionType,
 
     locals: [256]Local = undefined,
     count: usize = 0,
     depth: u32 = 0,
+
+    fn init(
+        enclosing: ?*Scope,
+        function: *ObjectType.ObjFunction,
+        function_type: FunctionType,
+    ) Scope {
+        var scope: Scope = .{
+            .enclosing = enclosing,
+            .function = function,
+            .function_type = function_type,
+        };
+
+        // Slot 0 holds the function being called. The empty name means
+        // no identifier can ever resolve to it.
+        scope.locals[0] = .{
+            .name = .{ .token_type = .TOKEN_ERROR, .lexeme = "", .line = 0 },
+            .depth = 0,
+        };
+        scope.count = 1;
+
+        return scope;
+    }
 };
 
 /// Only 4 possible values, hence `u2`
@@ -60,7 +83,7 @@ pub const Compiler = struct {
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,
 
-    scope: Scope,
+    scope: *Scope = undefined,
 
     const ParseFn = *const fn (*Compiler, bool) anyerror!void;
 
@@ -127,25 +150,30 @@ pub const Compiler = struct {
         writer: *std.Io.Writer,
         scanner: ScannerType.Scanner,
         heap: *HeapType.Heap,
-    ) !Compiler {
+    ) Compiler {
         const initial_token: ScannerType.Token = .{
             .token_type = .TOKEN_ERROR,
             .lexeme = "",
             .line = 0,
         };
-        var scope: Scope = .{ .function = try heap.newFunction() };
-        scope.locals[0] = .{ .name = initial_token, .depth = 0 };
-        scope.count = 1;
-
-        return .{ .scanner = scanner, .parser = .{
-            .previous = initial_token,
-            .current = initial_token,
-            .had_error = false,
-            .panic_mode = false,
-        }, .heap = heap, .allocator = allocator, .writer = writer, .scope = scope };
+        return .{
+            .scanner = scanner,
+            .parser = .{
+                .previous = initial_token,
+                .current = initial_token,
+                .had_error = false,
+                .panic_mode = false,
+            },
+            .heap = heap,
+            .allocator = allocator,
+            .writer = writer,
+        };
     }
 
     pub fn compile(self: *Compiler) !?*ObjectType.ObjFunction {
+        var script = Scope.init(null, try self.heap.newFunction(), .TYPE_SCRIPT);
+        self.scope = &script;
+
         try self.advance();
         while (true) {
             if (try self.match(.TOKEN_EOF)) break;
@@ -155,7 +183,7 @@ pub const Compiler = struct {
         if (self.parser.had_error) {
             return null;
         }
-        return self.scope.function;
+        return script.function;
     }
 
     fn currentChunk(self: *Compiler) *ChunkType.Chunk {

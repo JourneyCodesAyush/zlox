@@ -57,7 +57,7 @@ pub const VirtualMachine = struct {
     pub fn interpret(self: *VirtualMachine, source: []const u8) !InterpretResult {
         const scanner = ScannerType.Scanner.init(source);
 
-        var compiler = try CompilerType.Compiler.init(
+        var compiler = CompilerType.Compiler.init(
             self.allocator,
             self.stderr_writer,
             scanner,
