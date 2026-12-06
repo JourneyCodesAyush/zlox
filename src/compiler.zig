@@ -191,7 +191,9 @@ pub const Compiler = struct {
     }
 
     fn declaration(self: *Compiler) !void {
-        if (try self.match(.TOKEN_VAR)) {
+        if (try self.match(.TOKEN_FUN)) {
+            try self.funDeclaration();
+        } else if (try self.match(.TOKEN_VAR)) {
             try self.varDeclaration();
         } else {
             try self.statement();
@@ -422,6 +424,50 @@ pub const Compiler = struct {
         try self.defineVariable(global);
     }
 
+    fn funDeclaration(self: *Compiler) !void {
+        const global = try self.parseVariable("Expect function name.");
+        self.markInitialized();
+
+        try self.functionBody(.TYPE_FUNCTION);
+        try self.defineVariable(global);
+    }
+
+    fn functionBody(self: *Compiler, function_type: FunctionType) !void {
+        var scope: Scope = Scope.init(self.scope, try self.heap.newFunction(), function_type);
+        self.scope = &scope;
+
+        if (function_type != .TYPE_SCRIPT) {
+            self.scope.function.name = try self.heap.copyString(self.parser.previous.lexeme);
+        }
+
+        self.beginScope();
+
+        try self.consume(.TOKEN_LEFT_PAREN, "Expect '(' after function name.");
+
+        if (!self.check(.TOKEN_RIGHT_PAREN)) {
+            while (true) {
+                if (self.scope.function.arity == 255) {
+                    try self.errorAtCurrent("Can't have more than 255 parameters.");
+                } else {
+                    self.scope.function.arity += 1;
+                }
+                const constant = try self.parseVariable("Expect parameter name.");
+                try self.defineVariable(constant);
+                if (!try self.match(.TOKEN_COMMA)) break;
+            }
+        }
+
+        try self.consume(.TOKEN_RIGHT_PAREN, "Expect ')' after parameters.");
+        try self.consume(.TOKEN_LEFT_BRACE, "Expect '{' before function body.");
+
+        try self.block();
+
+        const compiled = try self.endCompiler();
+
+        try self.emitOpCode(.OP_CONSTANT);
+        try self.emitByte(try self.makeConstant(ValueType.objVal(&compiled.obj)));
+    }
+
     fn parseVariable(self: *Compiler, error_message: []const u8) !u8 {
         try self.consume(.TOKEN_IDENTIFIER, error_message);
 
@@ -476,6 +522,7 @@ pub const Compiler = struct {
     }
 
     fn markInitialized(self: *Compiler) void {
+        if (self.scope.depth == 0) return;
         self.scope.locals[self.scope.count - 1].depth = self.scope.depth;
     }
 
