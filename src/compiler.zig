@@ -715,9 +715,14 @@ pub const Compiler = struct {
             if (!self.parser.had_error) {
                 var disassembler = DebugType.Disassembler.init(self.writer);
 
+                const name = if (self.scope.function.name) |name|
+                    name.chars
+                else
+                    "<script>";
+
                 _ = try disassembler.disassembleChunk(
                     self.currentChunk().*,
-                    "code",
+                    name,
                 );
             }
         }
