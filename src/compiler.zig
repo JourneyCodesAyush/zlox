@@ -133,14 +133,16 @@ pub const Compiler = struct {
             .lexeme = "",
             .line = 0,
         };
+        var scope: Scope = .{ .function = try heap.newFunction() };
+        scope.locals[0] = .{ .name = initial_token, .depth = 0 };
+        scope.count = 1;
+
         return .{ .scanner = scanner, .parser = .{
             .previous = initial_token,
             .current = initial_token,
             .had_error = false,
             .panic_mode = false,
-        }, .heap = heap, .allocator = allocator, .writer = writer, .scope = .{
-            .function = try heap.newFunction(),
-        } };
+        }, .heap = heap, .allocator = allocator, .writer = writer, .scope = scope };
     }
 
     pub fn compile(self: *Compiler) !?*ObjectType.ObjFunction {

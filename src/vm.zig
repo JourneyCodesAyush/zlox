@@ -10,6 +10,19 @@ const HeapType = @import("heap.zig");
 
 const DEBUG_TRACE_EXECUTION = @import("common.zig").DEBUG_TRACE_EXECUTION;
 
+const FRAMES_MAX = 64;
+const STACK_MAX = FRAMES_MAX * 256;
+
+const CallFrame = struct {
+    function: *ObjectType.ObjFunction,
+
+    /// index into function.chunk.code.items
+    ip: usize,
+
+    /// stack index of this frame's slot 0
+    slots: usize,
+};
+
 pub const InterpretResult = enum {
     INTERPRET_OK,
     INTERPRET_COMPILE_ERROR,
@@ -22,10 +35,10 @@ pub const VirtualMachine = struct {
     stderr_writer: *std.Io.Writer,
     heap: HeapType.Heap,
 
-    chunk: ?*ChunkType.Chunk = null,
-    ip: usize = 0,
+    frames: [FRAMES_MAX]CallFrame = undefined,
+    frame_count: usize = 0,
 
-    stack: [256]ValueType.Value = undefined,
+    stack: [STACK_MAX]ValueType.Value = undefined,
     stack_top: usize = 0,
 
     pub fn init(allocator: std.mem.Allocator, writer: *std.Io.Writer, stderr_writer: *std.Io.Writer) VirtualMachine {
@@ -53,11 +66,10 @@ pub const VirtualMachine = struct {
 
         const function = try compiler.compile() orelse return .INTERPRET_COMPILE_ERROR;
 
-        self.chunk = &function.chunk;
-        defer self.chunk = null;
-
-        self.ip = 0;
-        self.stack_top = 0;
+        self.resetStack();
+        self.push(ValueType.objVal(&function.obj)); // lands at stack[0]
+        self.frames[0] = .{ .function = function, .ip = 0, .slots = 0 };
+        self.frame_count = 1;
 
         const result = try self.run();
 
@@ -76,10 +88,10 @@ pub const VirtualMachine = struct {
                 try self.stderr_writer.writeByte('\n');
 
                 var disassembler = DebugType.Disassembler.init(self.stderr_writer);
-
+                const frame = self.currentFrame();
                 _ = try disassembler.disassembleInstruction(
-                    self.chunk.?.*,
-                    self.ip,
+                    frame.function.chunk,
+                    frame.ip,
                 );
             }
 
@@ -103,11 +115,11 @@ pub const VirtualMachine = struct {
                 },
                 .OP_GET_LOCAL => {
                     const slot = self.readByte();
-                    self.push(self.stack[slot]);
+                    self.push(self.stack[self.currentFrame().slots + slot]);
                 },
                 .OP_SET_LOCAL => {
                     const slot = self.readByte();
-                    self.stack[slot] = self.peek(0);
+                    self.stack[self.currentFrame().slots + slot] = self.peek(0);
                 },
                 .OP_GET_GLOBAL => {
                     const name = readString(self.readConstant());
@@ -177,17 +189,17 @@ pub const VirtualMachine = struct {
                 },
                 .OP_JUMP => {
                     const offset = self.readShort();
-                    self.ip += offset;
+                    self.currentFrame().ip += offset;
                 },
                 .OP_JUMP_IF_FALSE => {
                     const offset = self.readShort();
                     if (isFalsey(self.peek(0))) {
-                        self.ip += offset;
+                        self.currentFrame().ip += offset;
                     }
                 },
                 .OP_LOOP => {
                     const offset = self.readShort();
-                    self.ip -= offset;
+                    self.currentFrame().ip -= offset;
                 },
                 .OP_RETURN => {
                     return .INTERPRET_OK;
@@ -216,9 +228,13 @@ pub const VirtualMachine = struct {
     }
 
     fn readShort(self: *VirtualMachine) u16 {
-        const high = self.readByte();
-        const low = self.readByte();
+        const frame = self.currentFrame();
+        const code = frame.function.chunk.code.items;
 
+        const high = code[frame.ip];
+        const low = code[frame.ip + 1];
+
+        frame.ip += 2;
         return (@as(u16, high) << 8 | @as(u16, low));
     }
 
@@ -235,8 +251,9 @@ pub const VirtualMachine = struct {
         try self.stderr_writer.print(fmt, args);
         try self.stderr_writer.writeByte('\n');
 
-        const instruction = self.ip - 1;
-        const line = self.chunk.?.lines.items[instruction];
+        const frame = self.currentFrame();
+        const instruction = frame.ip - 1;
+        const line = frame.function.chunk.lines.items[instruction];
 
         try self.stderr_writer.print("[line {d}] in script\n", .{line});
 
@@ -245,19 +262,25 @@ pub const VirtualMachine = struct {
 
     fn resetStack(self: *VirtualMachine) void {
         self.stack_top = 0;
+        self.frame_count = 0;
+    }
+
+    fn currentFrame(self: *VirtualMachine) *CallFrame {
+        return &self.frames[self.frame_count - 1];
     }
 
     /// Read `byte` from chunk and increment ip
     fn readByte(self: *VirtualMachine) u8 {
-        const byte = self.chunk.?.code.items[self.ip];
-        self.ip += 1;
+        const frame = self.currentFrame();
+        const byte = frame.function.chunk.code.items[frame.ip];
+        frame.ip += 1;
         return byte;
     }
 
     /// Read constant from chunk's `constants`  array
     fn readConstant(self: *VirtualMachine) ValueType.Value {
         const constant_index = self.readByte();
-        return self.chunk.?.constants.items[constant_index];
+        return self.currentFrame().function.chunk.constants.items[constant_index];
     }
 
     /// Push element to the VM's `stack`
