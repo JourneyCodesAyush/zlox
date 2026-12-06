@@ -47,6 +47,14 @@ pub const Heap = struct {
         return function;
     }
 
+    pub fn newNative(self: *Heap, native_function: ObjectType.NativeFn, arity: u8) !*ObjectType.ObjNative {
+        const function = try self.allocateObject(ObjectType.ObjNative, .OBJ_NATIVE);
+
+        function.arity = arity;
+        function.function = native_function;
+        return function;
+    }
+
     pub fn copyString(self: *Heap, chars: []const u8) !*ObjectType.ObjString {
         const owned = try self.allocator.dupe(u8, chars);
         errdefer self.allocator.free(owned);
@@ -103,6 +111,10 @@ pub const Heap = struct {
             .OBJ_FUNCTION => {
                 const s: *ObjectType.ObjFunction = @fieldParentPtr("obj", obj);
                 s.chunk.deinit(self.allocator);
+                self.allocator.destroy(s);
+            },
+            .OBJ_NATIVE => {
+                const s: *ObjectType.ObjNative = @fieldParentPtr("obj", obj);
                 self.allocator.destroy(s);
             },
         }

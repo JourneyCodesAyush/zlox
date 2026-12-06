@@ -1,7 +1,11 @@
+const std = @import("std");
+
 const ChunkType = @import("chunk.zig");
+const Value = @import("value.zig").Value;
 
 pub const ObjType = enum {
     OBJ_FUNCTION,
+    OBJ_NATIVE,
     OBJ_STRING,
 };
 
@@ -20,4 +24,12 @@ pub const ObjFunction = struct {
     arity: u8,
     chunk: ChunkType.Chunk,
     name: ?*ObjString, // can be null for top-level script
+};
+
+pub const NativeFn = *const fn (io: std.Io, args: []const Value) Value;
+
+pub const ObjNative = struct {
+    obj: Obj,
+    arity: u8,
+    function: NativeFn,
 };

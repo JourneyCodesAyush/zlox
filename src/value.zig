@@ -104,6 +104,14 @@ pub fn asFunction(value: Value) *ObjectType.ObjFunction {
     return @fieldParentPtr("obj", asObj(value));
 }
 
+pub fn isNative(value: Value) bool {
+    return isObjType(value, .OBJ_NATIVE);
+}
+
+pub fn asNative(value: Value) *ObjectType.ObjNative {
+    return @fieldParentPtr("obj", asObj(value));
+}
+
 pub fn valuesEqual(a: Value, b: Value) bool {
     if (a.value_type != b.value_type) return false;
     switch (a.value_type) {
@@ -133,6 +141,9 @@ fn printObject(writer: *std.Io.Writer, value: Value) !void {
             } else {
                 try writer.print("<script>", .{});
             }
+        },
+        .OBJ_NATIVE => {
+            try writer.print("<native fn>", .{});
         },
     }
 }
