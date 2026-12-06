@@ -3,6 +3,7 @@ const ChunkType = @import("chunk.zig");
 const ScannerType = @import("scanner.zig");
 
 const DebugType = @import("debug.zig");
+const ObjectType = @import("object.zig");
 
 const ValueType = @import("value.zig");
 
@@ -16,9 +17,18 @@ const Local = struct {
 };
 
 const Scope = struct {
+    function: *ObjectType.ObjFunction,
+    function_type: FunctionType = .TYPE_SCRIPT,
+
     locals: [256]Local = undefined,
     count: usize = 0,
     depth: u32 = 0,
+};
+
+/// Only 4 possible values, hence `u2`
+const FunctionType = enum(u2) {
+    TYPE_FUNCTION,
+    TYPE_SCRIPT,
 };
 
 pub const Parser = struct {
@@ -47,11 +57,10 @@ pub const Compiler = struct {
     parser: Parser,
 
     heap: *HeapType.Heap,
-    chunk: *ChunkType.Chunk,
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,
 
-    scope: Scope = .{},
+    scope: Scope,
 
     const ParseFn = *const fn (*Compiler, bool) anyerror!void;
 
@@ -117,37 +126,38 @@ pub const Compiler = struct {
         allocator: std.mem.Allocator,
         writer: *std.Io.Writer,
         scanner: ScannerType.Scanner,
-        chunk: *ChunkType.Chunk,
         heap: *HeapType.Heap,
-    ) Compiler {
+    ) !Compiler {
         const initial_token: ScannerType.Token = .{
             .token_type = .TOKEN_ERROR,
             .lexeme = "",
             .line = 0,
         };
-        return .{
-            .scanner = scanner,
-            .parser = .{
-                .previous = initial_token,
-                .current = initial_token,
-                .had_error = false,
-                .panic_mode = false,
-            },
-            .heap = heap,
-            .chunk = chunk,
-            .allocator = allocator,
-            .writer = writer,
-        };
+        return .{ .scanner = scanner, .parser = .{
+            .previous = initial_token,
+            .current = initial_token,
+            .had_error = false,
+            .panic_mode = false,
+        }, .heap = heap, .allocator = allocator, .writer = writer, .scope = .{
+            .function = try heap.newFunction(),
+        } };
     }
 
-    pub fn compile(self: *Compiler) !bool {
+    pub fn compile(self: *Compiler) !?*ObjectType.ObjFunction {
         try self.advance();
         while (true) {
             if (try self.match(.TOKEN_EOF)) break;
             try self.declaration();
         }
         try self.endCompiler();
-        return !self.parser.had_error;
+        if (self.parser.had_error) {
+            return null;
+        }
+        return self.scope.function;
+    }
+
+    fn currentChunk(self: *Compiler) *ChunkType.Chunk {
+        return &self.scope.function.chunk;
     }
 
     fn declaration(self: *Compiler) !void {
@@ -189,7 +199,7 @@ pub const Compiler = struct {
     ///
     /// TODO: replace with an exhaustive error-set
     fn whileStatement(self: *Compiler) anyerror!void {
-        const loop_start = self.chunk.code.items.len;
+        const loop_start = self.currentChunk().code.items.len;
 
         try self.consume(.TOKEN_LEFT_PAREN, "Expect '(' after 'while'.");
         try self.expression();
@@ -231,7 +241,7 @@ pub const Compiler = struct {
             try self.expressionStatement();
         }
 
-        var loop_start = self.chunk.code.items.len;
+        var loop_start = self.currentChunk().code.items.len;
 
         var exit_jump: ?usize = null;
         if (!try self.match(.TOKEN_SEMICOLON)) {
@@ -245,7 +255,7 @@ pub const Compiler = struct {
 
         if (!try self.match(.TOKEN_RIGHT_PAREN)) {
             const body_jump = try self.emitJump(.OP_JUMP);
-            const increment_start = self.chunk.code.items.len;
+            const increment_start = self.currentChunk().code.items.len;
 
             try self.expression();
 
@@ -291,7 +301,7 @@ pub const Compiler = struct {
     fn emitLoop(self: *Compiler, loop_start: usize) !void {
         try self.emitOpCode(.OP_LOOP);
 
-        const offset = self.chunk.code.items.len - loop_start + 2;
+        const offset = self.currentChunk().code.items.len - loop_start + 2;
         if (offset > std.math.maxInt(u16)) {
             try self.errorAt(self.parser.previous, "Loop body too large.");
             return;
@@ -306,18 +316,18 @@ pub const Compiler = struct {
         try self.emitByte(0xff);
         try self.emitByte(0xff);
 
-        return self.chunk.code.items.len - 2;
+        return self.currentChunk().code.items.len - 2;
     }
 
     fn patchJump(self: *Compiler, offset: usize) !void {
-        const jump = self.chunk.code.items.len - offset - 2;
+        const jump = self.currentChunk().code.items.len - offset - 2;
         if (jump > std.math.maxInt(u16)) {
             try self.errorAt(self.parser.previous, "Too much code to jump over.");
             return;
         }
 
-        self.chunk.code.items[offset] = @intCast((jump >> 8) & 0xff);
-        self.chunk.code.items[offset + 1] = @intCast(jump & 0xff);
+        self.currentChunk().code.items[offset] = @intCast((jump >> 8) & 0xff);
+        self.currentChunk().code.items[offset + 1] = @intCast(jump & 0xff);
     }
 
     fn logicalAnd(self: *Compiler, _: bool) !void {
@@ -684,7 +694,7 @@ pub const Compiler = struct {
     }
 
     fn emitByte(self: *Compiler, byte: u8) !void {
-        try self.chunk.write(
+        try self.currentChunk().write(
             self.allocator,
             byte,
             self.parser.previous.line,
@@ -706,7 +716,7 @@ pub const Compiler = struct {
                 var disassembler = DebugType.Disassembler.init(self.writer);
 
                 _ = try disassembler.disassembleChunk(
-                    self.chunk.*,
+                    self.currentChunk().*,
                     "code",
                 );
             }
@@ -715,7 +725,7 @@ pub const Compiler = struct {
     }
 
     fn makeConstant(self: *Compiler, value: ValueType.Value) !u8 {
-        const constant = try self.chunk.addConstant(self.allocator, value);
+        const constant = try self.currentChunk().addConstant(self.allocator, value);
         if (constant > std.math.maxInt(u8)) {
             try self.errorAtCurrent("Too many constants in one chunk.");
             return 0;

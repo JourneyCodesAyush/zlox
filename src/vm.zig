@@ -42,26 +42,18 @@ pub const VirtualMachine = struct {
     }
 
     pub fn interpret(self: *VirtualMachine, source: []const u8) !InterpretResult {
-        var chunk = ChunkType.Chunk.init();
-        defer chunk.deinit(self.allocator);
-
         const scanner = ScannerType.Scanner.init(source);
 
-        var compiler = CompilerType.Compiler.init(
+        var compiler = try CompilerType.Compiler.init(
             self.allocator,
             self.stderr_writer,
             scanner,
-            &chunk,
             &self.heap,
         );
 
-        const compiled = try compiler.compile();
+        const function = try compiler.compile() orelse return .INTERPRET_COMPILE_ERROR;
 
-        if (!compiled) {
-            return .INTERPRET_COMPILE_ERROR;
-        }
-
-        self.chunk = &chunk;
+        self.chunk = &function.chunk;
         defer self.chunk = null;
 
         self.ip = 0;
