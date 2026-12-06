@@ -276,3 +276,70 @@ test "functions print as <script> or <fn name>" {
     try ValueType.printValue(&w2, ValueType.objVal(&named.obj));
     try std.testing.expectEqualStrings("<fn add>", w2.buffered());
 }
+
+fn dummyNative(io: std.Io, args: []const ValueType.Value) ValueType.Value {
+    _ = io;
+    _ = args;
+    return ValueType.numberVal(42);
+}
+
+test "newNative stores its fields and is linked into the object list" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const native = try heap.newNative(dummyNative, 2);
+
+    try std.testing.expectEqual(@as(u8, 2), native.arity);
+    try std.testing.expect(native.function == &dummyNative);
+    try std.testing.expect(native.obj.obj_type == .OBJ_NATIVE);
+    try std.testing.expect(heap.objects == &native.obj);
+}
+
+test "natives are freed by deinit alongside other objects" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    _ = try heap.newNative(dummyNative, 0);
+    _ = try heap.copyString("clock");
+    _ = try heap.newNative(dummyNative, 1);
+
+    // No assertions needed: a missed free is reported as a leak by the
+    // testing allocator, and a double free is reported as a crash.
+}
+
+test "newNative leaves nothing behind when allocation fails" {
+    var failing = std.testing.FailingAllocator.init(
+        std.testing.allocator,
+        .{ .fail_index = 0 },
+    );
+    var heap = Heap.init(failing.allocator());
+    defer heap.deinit();
+
+    try std.testing.expectError(error.OutOfMemory, heap.newNative(dummyNative, 0));
+    try std.testing.expect(heap.objects == null);
+}
+
+test "natives print as <native fn>" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const native = try heap.newNative(dummyNative, 0);
+
+    var buf: [32]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buf);
+    try ValueType.printValue(&writer, ValueType.objVal(&native.obj));
+    try std.testing.expectEqualStrings("<native fn>", writer.buffered());
+}
+
+test "native values pass the native type check and cast back" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const native = try heap.newNative(dummyNative, 0);
+    const value = ValueType.objVal(&native.obj);
+
+    try std.testing.expect(ValueType.isNative(value));
+    try std.testing.expect(!ValueType.isFunction(value));
+    try std.testing.expect(!ValueType.isString(value));
+    try std.testing.expect(ValueType.asNative(value) == native);
+}
