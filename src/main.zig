@@ -2,6 +2,8 @@ const std = @import("std");
 const Io = std.Io;
 const VMType = @import("vm.zig");
 
+const natives = @import("natives.zig");
+
 /// Loads Lox source code from a file
 fn runFromFile(
     io: Io,
@@ -120,6 +122,8 @@ pub fn main(init: std.process.Init) !void {
     // Initialize VM.
     var vm = VMType.VirtualMachine.init(io, arena, stdout_writer, stderr_writer);
     defer vm.deinit();
+
+    try vm.defineNative("clock", 0, natives.clock);
 
     switch (user_args.len) {
         0 => try runRepl(&vm, stdout_writer, stderr_writer, stdin_reader),

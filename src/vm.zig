@@ -78,6 +78,13 @@ pub const VirtualMachine = struct {
         return result;
     }
 
+    pub fn defineNative(self: *VirtualMachine, name: []const u8, arity: u8, function: ObjectType.NativeFn) !void {
+        // TODO(GC): the name and native must be rooted while both are allocated.
+        const name_string = try self.heap.copyString(name);
+        const native = try self.heap.newNative(function, arity);
+        try self.heap.defineGlobal(name_string, ValueType.objVal(&native.obj));
+    }
+
     fn run(self: *VirtualMachine) !InterpretResult {
         while (true) {
             if (comptime DEBUG_TRACE_EXECUTION) {
