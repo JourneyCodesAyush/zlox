@@ -1,5 +1,6 @@
 const std = @import("std");
 const ObjectType = @import("object.zig");
+const ChunkType = @import("chunk.zig");
 const ValueType = @import("value.zig");
 
 pub const Heap = struct {
@@ -34,6 +35,16 @@ pub const Heap = struct {
         ptr.obj = .{ .obj_type = obj_type, .next = self.objects };
         self.objects = &ptr.obj;
         return ptr;
+    }
+
+    pub fn newFunction(self: *Heap) !*ObjectType.ObjFunction {
+        const function = try self.allocateObject(ObjectType.ObjFunction, .OBJ_FUNCTION);
+
+        function.arity = 0;
+        function.name = null;
+        function.chunk = ChunkType.Chunk.init();
+
+        return function;
     }
 
     pub fn copyString(self: *Heap, chars: []const u8) !*ObjectType.ObjString {
@@ -87,6 +98,11 @@ pub const Heap = struct {
                 const s: *ObjectType.ObjString = @fieldParentPtr("obj", obj);
 
                 self.allocator.free(s.chars);
+                self.allocator.destroy(s);
+            },
+            .OBJ_FUNCTION => {
+                const s: *ObjectType.ObjFunction = @fieldParentPtr("obj", obj);
+                s.chunk.deinit(self.allocator);
                 self.allocator.destroy(s);
             },
         }

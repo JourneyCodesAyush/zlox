@@ -88,11 +88,19 @@ pub fn isString(value: Value) bool {
     return isObjType(value, .OBJ_STRING);
 }
 
+pub fn isFunction(value: Value) bool {
+    return isObjType(value, .OBJ_FUNCTION);
+}
+
 fn isObjType(value: Value, obj_type: ObjectType.ObjType) bool {
     return isObj(value) and objType(value) == obj_type;
 }
 
 pub fn asString(value: Value) *ObjectType.ObjString {
+    return @fieldParentPtr("obj", asObj(value));
+}
+
+pub fn asFunction(value: Value) *ObjectType.ObjFunction {
     return @fieldParentPtr("obj", asObj(value));
 }
 
@@ -118,6 +126,14 @@ pub fn printValue(writer: *std.Io.Writer, value: Value) !void {
 fn printObject(writer: *std.Io.Writer, value: Value) !void {
     switch (asObj(value).obj_type) {
         .OBJ_STRING => try writer.print("{s}", .{asString(value).chars}),
+        .OBJ_FUNCTION => {
+            const function = asFunction(value);
+            if (function.name) |function_name| {
+                try writer.print("<fn {s}>", .{function_name.chars});
+            } else {
+                try writer.print("<script>", .{});
+            }
+        },
     }
 }
 
