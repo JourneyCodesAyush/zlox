@@ -287,11 +287,20 @@ pub const VirtualMachine = struct {
         try self.stderr_writer.print(fmt, args);
         try self.stderr_writer.writeByte('\n');
 
-        const frame = self.currentFrame();
-        const instruction = frame.ip - 1;
-        const line = frame.function.chunk.lines.items[instruction];
+        var i = self.frame_count;
+        while (i > 0) {
+            i -= 1;
+            const frame = &self.frames[i];
+            const function = frame.function;
+            const line = function.chunk.lines.items[frame.ip - 1];
 
-        try self.stderr_writer.print("[line {d}] in script\n", .{line});
+            try self.stderr_writer.print("[line {d}] in ", .{line});
+            if (function.name) |name| {
+                try self.stderr_writer.print("{s}()\n", .{name.chars});
+            } else {
+                try self.stderr_writer.writeAll("script\n");
+            }
+        }
 
         self.resetStack();
     }
