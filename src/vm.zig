@@ -201,11 +201,47 @@ pub const VirtualMachine = struct {
                     const offset = self.readShort();
                     self.currentFrame().ip -= offset;
                 },
+                .OP_CALL => {
+                    const arg_count = self.readByte();
+                    if (!try self.callValue(self.peek(arg_count), arg_count)) return .INTERPRET_RUNTIME_ERROR;
+                },
                 .OP_RETURN => {
                     return .INTERPRET_OK;
                 },
             }
         }
+    }
+
+    fn callValue(self: *VirtualMachine, callee: ValueType.Value, arg_count: u8) !bool {
+        if (ValueType.isObj(callee)) {
+            switch (ValueType.objType(callee)) {
+                .OBJ_FUNCTION => return self.call(ValueType.asFunction(callee), arg_count),
+                // Non-callable object type
+                else => {},
+            }
+        }
+        try self.runtimeError("Can only call functions and classes.", .{});
+        return false;
+    }
+
+    fn call(self: *VirtualMachine, function: *ObjectType.ObjFunction, arg_count: u8) !bool {
+        if (arg_count != function.arity) {
+            try self.runtimeError("Expected {d} arguments but got {d}.", .{ function.arity, arg_count });
+            return false;
+        }
+
+        if (self.frame_count == FRAMES_MAX) {
+            try self.runtimeError("Stack overflow.", .{});
+            return false;
+        }
+
+        self.frames[self.frame_count] = .{
+            .function = function,
+            .ip = 0,
+            .slots = self.stack_top - arg_count - 1,
+        };
+        self.frame_count += 1;
+        return true;
     }
 
     fn concatenate(self: *VirtualMachine) !void {

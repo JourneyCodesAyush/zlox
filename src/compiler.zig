@@ -95,7 +95,7 @@ pub const Compiler = struct {
 
     const rules = [_]ParseRule{
         // Single-character tokens.
-        .{ .prefix = grouping, .infix = null, .precedence = .PREC_NONE }, // LEFT_PAREN
+        .{ .prefix = grouping, .infix = call, .precedence = .PREC_CALL }, // LEFT_PAREN
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // RIGHT_PAREN
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // LEFT_BRACE
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // RIGHT_BRACE
@@ -497,6 +497,29 @@ pub const Compiler = struct {
         }
 
         try self.addLocal(self.parser.previous);
+    }
+
+    fn call(self: *Compiler, _: bool) !void {
+        const arg_count = try self.argumentList();
+        try self.emitOpCode(.OP_CALL);
+        try self.emitByte(arg_count);
+    }
+
+    fn argumentList(self: *Compiler) !u8 {
+        var arg_count: u8 = 0;
+        if (!self.check(.TOKEN_RIGHT_PAREN)) {
+            while (true) {
+                try self.expression();
+                if (arg_count == 255) {
+                    try self.errorAt(self.parser.previous, "Can't have more than 255 arguments.");
+                } else {
+                    arg_count += 1;
+                }
+                if (!try self.match(.TOKEN_COMMA)) break;
+            }
+        }
+        try self.consume(.TOKEN_RIGHT_PAREN, "Expect ')' after arguments.");
+        return arg_count;
     }
 
     fn identifiersEqual(a: ScannerType.Token, b: ScannerType.Token) bool {
