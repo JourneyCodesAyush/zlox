@@ -198,3 +198,69 @@ test "takeString leaves the caller's buffer untouched on failure" {
         try std.testing.expectEqualStrings("hello", buf); // still readable, not freed
     }
 }
+
+test "newFunction starts blank and is linked into the object list" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+
+    try std.testing.expectEqual(@as(u8, 0), function.arity);
+    try std.testing.expect(function.name == null);
+    try std.testing.expectEqual(@as(usize, 0), function.chunk.code.items.len);
+    try std.testing.expect(heap.objects == &function.obj);
+}
+
+test "function frees its chunk and itself on deinit" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+
+    // Give the chunk real allocations so a missed free shows up as a leak.
+    try function.chunk.code.append(std.testing.allocator, 0);
+    try function.chunk.lines.append(std.testing.allocator, 1);
+    try function.chunk.constants.append(std.testing.allocator, ValueType.numberVal(1.0));
+}
+
+test "function name is owned by the heap, not freed twice" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const name = try heap.copyString("add");
+    const function = try heap.newFunction();
+    function.name = name;
+
+    try std.testing.expect(function.name.? == name);
+    // A double free of `name` here would be reported by the testing allocator.
+}
+
+test "newFunction leaves nothing behind when allocation fails" {
+    var failing = std.testing.FailingAllocator.init(
+        std.testing.allocator,
+        .{ .fail_index = 0 },
+    );
+    var heap = Heap.init(failing.allocator());
+    defer heap.deinit();
+
+    try std.testing.expectError(error.OutOfMemory, heap.newFunction());
+    try std.testing.expect(heap.objects == null);
+}
+
+test "functions print as <script> or <fn name>" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    var buf: [64]u8 = undefined;
+
+    const script = try heap.newFunction();
+    var w1 = std.Io.Writer.fixed(&buf);
+    try ValueType.printValue(&w1, ValueType.objVal(&script.obj));
+    try std.testing.expectEqualStrings("<script>", w1.buffered());
+
+    const named = try heap.newFunction();
+    named.name = try heap.copyString("add");
+    var w2 = std.Io.Writer.fixed(&buf);
+    try ValueType.printValue(&w2, ValueType.objVal(&named.obj));
+    try std.testing.expectEqualStrings("<fn add>", w2.buffered());
+}
