@@ -179,11 +179,11 @@ pub const Compiler = struct {
             if (try self.match(.TOKEN_EOF)) break;
             try self.declaration();
         }
-        try self.endCompiler();
+        const compiled = try self.endCompiler();
         if (self.parser.had_error) {
             return null;
         }
-        return script.function;
+        return compiled;
     }
 
     fn currentChunk(self: *Compiler) *ChunkType.Chunk {
@@ -740,7 +740,8 @@ pub const Compiler = struct {
         try self.emitByte(operand);
     }
 
-    fn endCompiler(self: *Compiler) !void {
+    fn endCompiler(self: *Compiler) !*ObjectType.ObjFunction {
+        try self.emitReturn();
         if (comptime DEBUG_PRINT_CODE) {
             if (!self.parser.had_error) {
                 var disassembler = DebugType.Disassembler.init(self.writer);
@@ -756,7 +757,9 @@ pub const Compiler = struct {
                 );
             }
         }
-        try self.emitReturn();
+        const function = self.scope.function;
+        if (self.scope.enclosing) |enclosing| self.scope = enclosing;
+        return function;
     }
 
     fn makeConstant(self: *Compiler, value: ValueType.Value) !u8 {
@@ -774,6 +777,7 @@ pub const Compiler = struct {
     }
 
     fn emitReturn(self: *Compiler) !void {
+        try self.emitOpCode(.OP_NIL);
         try self.emitOpCode(ChunkType.OpCode.OP_RETURN);
     }
 };
