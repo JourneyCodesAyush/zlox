@@ -30,6 +30,7 @@ pub const InterpretResult = enum {
 };
 
 pub const VirtualMachine = struct {
+    io: std.Io,
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,
     stderr_writer: *std.Io.Writer,
@@ -41,8 +42,9 @@ pub const VirtualMachine = struct {
     stack: [STACK_MAX]ValueType.Value = undefined,
     stack_top: usize = 0,
 
-    pub fn init(allocator: std.mem.Allocator, writer: *std.Io.Writer, stderr_writer: *std.Io.Writer) VirtualMachine {
+    pub fn init(io: std.Io, allocator: std.mem.Allocator, writer: *std.Io.Writer, stderr_writer: *std.Io.Writer) VirtualMachine {
         return .{
+            .io = io,
             .allocator = allocator,
             .writer = writer,
             .stderr_writer = stderr_writer,
@@ -225,6 +227,18 @@ pub const VirtualMachine = struct {
         if (ValueType.isObj(callee)) {
             switch (ValueType.objType(callee)) {
                 .OBJ_FUNCTION => return self.call(ValueType.asFunction(callee), arg_count),
+                .OBJ_NATIVE => {
+                    const native = ValueType.asNative(callee);
+                    if (arg_count != native.arity) {
+                        try self.runtimeError("Expected {d} arguments but got {d}.", .{ native.arity, arg_count });
+                        return false;
+                    }
+
+                    const result = native.function(self.io, self.stack[self.stack_top - arg_count .. self.stack_top]);
+                    self.stack_top -= arg_count + 1;
+                    self.push(result);
+                    return true;
+                },
                 // Non-callable object type
                 else => {},
             }

@@ -118,7 +118,7 @@ pub fn main(init: std.process.Init) !void {
     const user_args = args[1..];
 
     // Initialize VM.
-    var vm = VMType.VirtualMachine.init(arena, stdout_writer, stderr_writer);
+    var vm = VMType.VirtualMachine.init(io, arena, stdout_writer, stderr_writer);
     defer vm.deinit();
 
     switch (user_args.len) {
