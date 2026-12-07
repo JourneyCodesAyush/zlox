@@ -14,7 +14,7 @@ const FRAMES_MAX = 64;
 const STACK_MAX = FRAMES_MAX * 256;
 
 const CallFrame = struct {
-    function: *ObjectType.ObjFunction,
+    closure: *ObjectType.ObjClosure,
 
     /// index into function.chunk.code.items
     ip: usize,
@@ -69,9 +69,15 @@ pub const VirtualMachine = struct {
         const function = try compiler.compile() orelse return .INTERPRET_COMPILE_ERROR;
 
         self.resetStack();
-        self.push(ValueType.objVal(&function.obj)); // lands at stack[0]
-        self.frames[0] = .{ .function = function, .ip = 0, .slots = 0 };
-        self.frame_count = 1;
+
+        // Temporarily root the function while allocating its closure
+        self.push(ValueType.objVal(&function.obj));
+        const closure = try self.heap.newClosure(function);
+
+        _ = self.pop();
+        self.push(ValueType.objVal(&closure.obj));
+        if (!try self.call(closure, 0))
+            return .INTERPRET_RUNTIME_ERROR;
 
         const result = try self.run();
 
@@ -99,7 +105,7 @@ pub const VirtualMachine = struct {
                 var disassembler = DebugType.Disassembler.init(self.stderr_writer);
                 const frame = self.currentFrame();
                 _ = try disassembler.disassembleInstruction(
-                    frame.function.chunk,
+                    frame.closure.function.chunk,
                     frame.ip,
                 );
             }
@@ -214,6 +220,11 @@ pub const VirtualMachine = struct {
                     const arg_count = self.readByte();
                     if (!try self.callValue(self.peek(arg_count), arg_count)) return .INTERPRET_RUNTIME_ERROR;
                 },
+                .OP_CLOSURE => {
+                    const function = ValueType.asFunction(self.readConstant());
+                    const closure = try self.heap.newClosure(function);
+                    self.push(ValueType.objVal(&closure.obj));
+                },
                 .OP_RETURN => {
                     const result = self.pop();
                     const slots = self.currentFrame().slots;
@@ -233,7 +244,10 @@ pub const VirtualMachine = struct {
     fn callValue(self: *VirtualMachine, callee: ValueType.Value, arg_count: u8) !bool {
         if (ValueType.isObj(callee)) {
             switch (ValueType.objType(callee)) {
-                .OBJ_FUNCTION => return self.call(ValueType.asFunction(callee), arg_count),
+                // Only closures are callable: no bare `.OBJ_FUNCTION` reaches the VM
+                .OBJ_CLOSURE => {
+                    return try self.call(ValueType.asClosure(callee), arg_count);
+                },
                 .OBJ_NATIVE => {
                     const native = ValueType.asNative(callee);
                     if (arg_count != native.arity) {
@@ -254,9 +268,9 @@ pub const VirtualMachine = struct {
         return false;
     }
 
-    fn call(self: *VirtualMachine, function: *ObjectType.ObjFunction, arg_count: u8) !bool {
-        if (arg_count != function.arity) {
-            try self.runtimeError("Expected {d} arguments but got {d}.", .{ function.arity, arg_count });
+    fn call(self: *VirtualMachine, closure: *ObjectType.ObjClosure, arg_count: u8) !bool {
+        if (arg_count != closure.function.arity) {
+            try self.runtimeError("Expected {d} arguments but got {d}.", .{ closure.function.arity, arg_count });
             return false;
         }
 
@@ -266,7 +280,7 @@ pub const VirtualMachine = struct {
         }
 
         self.frames[self.frame_count] = .{
-            .function = function,
+            .closure = closure,
             .ip = 0,
             .slots = self.stack_top - arg_count - 1,
         };
@@ -295,7 +309,7 @@ pub const VirtualMachine = struct {
 
     fn readShort(self: *VirtualMachine) u16 {
         const frame = self.currentFrame();
-        const code = frame.function.chunk.code.items;
+        const code = frame.closure.function.chunk.code.items;
 
         const high = code[frame.ip];
         const low = code[frame.ip + 1];
@@ -321,7 +335,7 @@ pub const VirtualMachine = struct {
         while (i > 0) {
             i -= 1;
             const frame = &self.frames[i];
-            const function = frame.function;
+            const function = frame.closure.function;
             const line = function.chunk.lines.items[frame.ip - 1];
 
             try self.stderr_writer.print("[line {d}] in ", .{line});
@@ -347,7 +361,7 @@ pub const VirtualMachine = struct {
     /// Read `byte` from chunk and increment ip
     fn readByte(self: *VirtualMachine) u8 {
         const frame = self.currentFrame();
-        const byte = frame.function.chunk.code.items[frame.ip];
+        const byte = frame.closure.function.chunk.code.items[frame.ip];
         frame.ip += 1;
         return byte;
     }
@@ -355,7 +369,7 @@ pub const VirtualMachine = struct {
     /// Read constant from chunk's `constants`  array
     fn readConstant(self: *VirtualMachine) ValueType.Value {
         const constant_index = self.readByte();
-        return self.currentFrame().function.chunk.constants.items[constant_index];
+        return self.currentFrame().closure.function.chunk.constants.items[constant_index];
     }
 
     /// Push element to the VM's `stack`

@@ -479,7 +479,7 @@ pub const Compiler = struct {
 
         const compiled = try self.endCompiler();
 
-        try self.emitOpCode(.OP_CONSTANT);
+        try self.emitOpCode(.OP_CLOSURE);
         try self.emitByte(try self.makeConstant(ValueType.objVal(&compiled.obj)));
     }
 
