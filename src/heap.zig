@@ -353,3 +353,78 @@ test "native values pass the native type check and cast back" {
     try std.testing.expect(!ValueType.isString(value));
     try std.testing.expect(ValueType.asNative(value) == native);
 }
+
+test "newClosure stores its function and is linked into the object list" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    const closure = try heap.newClosure(function);
+
+    try std.testing.expect(closure.function == function);
+    try std.testing.expect(closure.obj.obj_type == .OBJ_CLOSURE);
+    try std.testing.expect(heap.objects == &closure.obj);
+    try std.testing.expect(closure.obj.next == &function.obj);
+}
+
+test "closures are freed by deinit alongside other objects" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    _ = try heap.newClosure(function);
+
+    _ = try heap.copyString("test");
+    _ = try heap.newClosure(function);
+
+    // No assertions needed: a missed free is reported by the
+    // testing allocator, and a double free is reported as a crash.
+}
+
+test "newClosure leaves nothing behind when allocation fails" {
+    var failing = std.testing.FailingAllocator.init(
+        std.testing.allocator,
+        .{ .fail_index = 0 },
+    );
+    var heap = Heap.init(failing.allocator());
+    defer heap.deinit();
+
+    // Create the function using the normal allocator so only closure
+    // allocation is affected by the failing allocator.
+    const function = try std.testing.allocator.create(ObjectType.ObjFunction);
+    defer std.testing.allocator.destroy(function);
+
+    try std.testing.expectError(error.OutOfMemory, heap.newClosure(function));
+    try std.testing.expect(heap.objects == null);
+}
+
+test "closures print as <fn name>" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    function.name = try heap.copyString("add");
+
+    const closure = try heap.newClosure(function);
+
+    var buf: [64]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buf);
+    try ValueType.printValue(&writer, ValueType.objVal(&closure.obj));
+
+    try std.testing.expectEqualStrings("<fn add>", writer.buffered());
+}
+
+test "closure values pass the closure type check and cast back" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    const closure = try heap.newClosure(function);
+    const value = ValueType.objVal(&closure.obj);
+
+    try std.testing.expect(ValueType.isClosure(value));
+    try std.testing.expect(!ValueType.isFunction(value));
+    try std.testing.expect(!ValueType.isNative(value));
+    try std.testing.expect(!ValueType.isString(value));
+    try std.testing.expect(ValueType.asClosure(value) == closure);
+}
