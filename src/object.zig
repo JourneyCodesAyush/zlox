@@ -4,6 +4,7 @@ const ChunkType = @import("chunk.zig");
 const Value = @import("value.zig").Value;
 
 pub const ObjType = enum {
+    OBJ_CLOSURE,
     OBJ_FUNCTION,
     OBJ_NATIVE,
     OBJ_STRING,
@@ -24,6 +25,11 @@ pub const ObjFunction = struct {
     arity: u8,
     chunk: ChunkType.Chunk,
     name: ?*ObjString, // can be null for top-level script
+};
+
+pub const ObjClosure = struct {
+    obj: Obj,
+    function: *ObjFunction,
 };
 
 pub const NativeFn = *const fn (io: std.Io, args: []const Value) Value;

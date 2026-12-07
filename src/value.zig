@@ -112,6 +112,14 @@ pub fn asNative(value: Value) *ObjectType.ObjNative {
     return @fieldParentPtr("obj", asObj(value));
 }
 
+pub fn isClosure(value: Value) bool {
+    return isObjType(value, .OBJ_CLOSURE);
+}
+
+pub fn asClosure(value: Value) *ObjectType.ObjClosure {
+    return @fieldParentPtr("obj", asObj(value));
+}
+
 pub fn valuesEqual(a: Value, b: Value) bool {
     if (a.value_type != b.value_type) return false;
     switch (a.value_type) {
@@ -144,6 +152,10 @@ fn printObject(writer: *std.Io.Writer, value: Value) !void {
         },
         .OBJ_NATIVE => {
             try writer.print("<native fn>", .{});
+        },
+        .OBJ_CLOSURE => {
+            const function = asClosure(value).function;
+            try writer.print("<fn {s}>", .{function.name.?.chars});
         },
     }
 }

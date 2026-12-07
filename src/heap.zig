@@ -47,6 +47,12 @@ pub const Heap = struct {
         return function;
     }
 
+    pub fn newClosure(self: *Heap, function: *ObjectType.ObjFunction) !*ObjectType.ObjClosure {
+        const closure = try self.allocateObject(ObjectType.ObjClosure, .OBJ_CLOSURE);
+        closure.function = function;
+        return closure;
+    }
+
     pub fn newNative(self: *Heap, native_function: ObjectType.NativeFn, arity: u8) !*ObjectType.ObjNative {
         const function = try self.allocateObject(ObjectType.ObjNative, .OBJ_NATIVE);
 
@@ -115,6 +121,10 @@ pub const Heap = struct {
             },
             .OBJ_NATIVE => {
                 const s: *ObjectType.ObjNative = @fieldParentPtr("obj", obj);
+                self.allocator.destroy(s);
+            },
+            .OBJ_CLOSURE => {
+                const s: *ObjectType.ObjClosure = @fieldParentPtr("obj", obj);
                 self.allocator.destroy(s);
             },
         }
