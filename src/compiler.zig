@@ -11,9 +11,15 @@ const HeapType = @import("heap.zig");
 
 const DEBUG_PRINT_CODE = @import("common.zig").DEBUG_PRINT_CODE;
 
+const Upvalue = struct {
+    index: u8,
+    is_local: bool,
+};
+
 const Local = struct {
     name: ScannerType.Token,
     depth: ?u32, // null = declared but not yet initialized
+    is_captured: bool,
 };
 
 const Scope = struct {
@@ -23,6 +29,7 @@ const Scope = struct {
 
     locals: [256]Local = undefined,
     count: usize = 0,
+    upvalues: [256]Upvalue = undefined,
     depth: u32 = 0,
 
     fn init(
@@ -41,6 +48,7 @@ const Scope = struct {
         scope.locals[0] = .{
             .name = .{ .token_type = .TOKEN_ERROR, .lexeme = "", .line = 0 },
             .depth = 0,
+            .is_captured = false,
         };
         scope.count = 1;
 
@@ -481,6 +489,11 @@ pub const Compiler = struct {
 
         try self.emitOpCode(.OP_CLOSURE);
         try self.emitByte(try self.makeConstant(ValueType.objVal(&compiled.obj)));
+
+        for (scope.upvalues[0..scope.function.upvalue_count]) |upvalue| {
+            try self.emitByte(if (upvalue.is_local) 1 else 0);
+            try self.emitByte(upvalue.index);
+        }
     }
 
     fn parseVariable(self: *Compiler, error_message: []const u8) !u8 {
@@ -547,7 +560,7 @@ pub const Compiler = struct {
             try self.errorAt(self.parser.previous, "Too many local variables in function.");
             return;
         }
-        self.scope.locals[self.scope.count] = .{ .name = name, .depth = null };
+        self.scope.locals[self.scope.count] = .{ .name = name, .depth = null, .is_captured = true };
         self.scope.count += 1;
     }
 
@@ -580,10 +593,14 @@ pub const Compiler = struct {
         var get_op: ChunkType.OpCode = undefined;
         var set_op: ChunkType.OpCode = undefined;
 
-        if (try self.resolveLocal(self.parser.previous)) |slot| {
+        if (try self.resolveLocal(self.scope, self.parser.previous)) |slot| {
             arg = slot;
             get_op = .OP_GET_LOCAL;
             set_op = .OP_SET_LOCAL;
+        } else if (try self.resolveUpvalue(self.scope, self.parser.previous)) |slot| {
+            arg = slot;
+            get_op = .OP_GET_UPVALUE;
+            set_op = .OP_SET_UPVALUE;
         } else {
             arg = try self.identifierConstant();
             get_op = .OP_GET_GLOBAL;
@@ -600,11 +617,13 @@ pub const Compiler = struct {
         }
     }
 
-    fn resolveLocal(self: *Compiler, name: ScannerType.Token) !?u8 {
-        var i = self.scope.count;
+    fn resolveLocal(self: *Compiler, scope: *Scope, name: ScannerType.Token) !?u8 {
+        var i = scope.count;
+
         while (i > 0) {
             i -= 1;
-            const local = &self.scope.locals[i];
+            const local = &scope.locals[i];
+
             if (identifiersEqual(name, local.name)) {
                 if (local.depth == null) {
                     try self.errorAt(self.parser.previous, "Can't read local variable in its own initializer.");
@@ -613,6 +632,53 @@ pub const Compiler = struct {
             }
         }
         return null;
+    }
+
+    fn resolveUpvalue(self: *Compiler, scope: *Scope, name: ScannerType.Token) !?u8 {
+        const enclosing = scope.enclosing orelse return null;
+
+        // Is the variable a local in the enclosing function?
+        if (try self.resolveLocal(enclosing, name)) |local| {
+            enclosing.locals[local].is_captured = true;
+            return try self.addUpvalue(scope, local, true);
+        }
+
+        // Is the variable an upvalue of the enclosing function?
+        if (try self.resolveUpvalue(enclosing, name)) |upvalue| {
+            return try self.addUpvalue(scope, upvalue, false);
+        }
+
+        return null;
+    }
+
+    fn addUpvalue(self: *Compiler, scope: *Scope, index: u8, is_local: bool) !u8 {
+        const upvalue_count = scope.function.upvalue_count;
+
+        // Check if the function already has an upvalue that closes over the variable
+        for (0..upvalue_count) |i| {
+            const upvalue = scope.upvalues[i];
+
+            if (upvalue.index == index and upvalue.is_local == is_local) {
+                return @intCast(i);
+            }
+        }
+
+        if (upvalue_count >= 256) {
+            try self.errorAt(
+                self.parser.previous,
+                "Too many closure variables in function.",
+            );
+            return 0;
+        }
+
+        scope.upvalues[upvalue_count] = .{
+            .index = index,
+            .is_local = is_local,
+        };
+
+        scope.function.upvalue_count += 1;
+
+        return @intCast(upvalue_count);
     }
 
     fn expression(self: *Compiler) !void {

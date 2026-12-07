@@ -158,6 +158,9 @@ pub const VirtualMachine = struct {
                         return .INTERPRET_RUNTIME_ERROR;
                     }
                 },
+                .OP_GET_UPVALUE, .OP_SET_UPVALUE => {
+                    @panic("TODO: upvalue access");
+                },
                 .OP_EQUAL => {
                     const a = self.pop();
                     const b = self.pop();
@@ -224,6 +227,11 @@ pub const VirtualMachine = struct {
                     const function = ValueType.asFunction(self.readConstant());
                     const closure = try self.heap.newClosure(function);
                     self.push(ValueType.objVal(&closure.obj));
+
+                    for (0..closure.upvalues.len) |_| {
+                        _ = self.readByte(); // is_local
+                        _ = self.readByte(); // index
+                    }
                 },
                 .OP_RETURN => {
                     const result = self.pop();

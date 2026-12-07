@@ -43,7 +43,7 @@ pub const Disassembler = struct {
                     offset,
                 );
             },
-            .OP_GET_LOCAL, .OP_SET_LOCAL, .OP_CALL => {
+            .OP_GET_LOCAL, .OP_SET_LOCAL, .OP_GET_UPVALUE, .OP_SET_UPVALUE, .OP_CALL => {
                 return try self.byteInstruction(@tagName(instruction), chunk, offset);
             },
             .OP_NIL, .OP_TRUE, .OP_FALSE, .OP_POP, .OP_EQUAL, .OP_GREATER, .OP_LESS, .OP_ADD, .OP_SUBTRACT, .OP_MULTIPLY, .OP_DIVIDE, .OP_NOT, .OP_NEGATE, .OP_PRINT, .OP_RETURN => {
@@ -56,7 +56,41 @@ pub const Disassembler = struct {
                 return try self.jumpInstruction(@tagName(instruction), -1, chunk, offset);
             },
             .OP_CLOSURE => {
-                return try self.constantInstruction(chunk, @tagName(instruction), offset);
+                const constant = chunk.code.items[offset + 1];
+
+                try self.writer.print(
+                    "{s:<16} {d:0>4} ",
+                    .{ @tagName(instruction), constant },
+                );
+
+                try ValueType.printValue(
+                    self.writer,
+                    chunk.constants.items[constant],
+                );
+
+                try self.writer.writeByte('\n');
+
+                const function = ValueType.asFunction(
+                    chunk.constants.items[constant],
+                );
+
+                for (0..function.upvalue_count) |i| {
+                    const upvalue_offset = offset + 2 + (i * 2);
+
+                    const is_local = chunk.code.items[upvalue_offset] == 1;
+                    const index = chunk.code.items[upvalue_offset + 1];
+
+                    try self.writer.print(
+                        "{d:0>4}      |                     {s} {d}\n",
+                        .{
+                            upvalue_offset,
+                            if (is_local) "local" else "upvalue",
+                            index,
+                        },
+                    );
+                }
+
+                return offset + 2 + (2 * function.upvalue_count);
             },
         }
     }
