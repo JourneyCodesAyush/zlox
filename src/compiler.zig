@@ -430,7 +430,11 @@ pub const Compiler = struct {
             const depth = self.scope.locals[self.scope.count - 1].depth orelse break;
             if (depth <= self.scope.depth) break;
 
-            try self.emitOpCode(.OP_POP);
+            if (self.scope.locals[self.scope.count - 1].is_captured) {
+                try self.emitOpCode(.OP_CLOSE_UPVALUE);
+            } else {
+                try self.emitOpCode(.OP_POP);
+            }
             self.scope.count -= 1;
         }
     }

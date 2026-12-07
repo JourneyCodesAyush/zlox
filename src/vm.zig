@@ -163,11 +163,11 @@ pub const VirtualMachine = struct {
                 .OP_GET_UPVALUE => {
                     const slot = self.readByte();
                     const frame = self.currentFrame();
-                    const upvalue = frame.closure.upvalues[slot] orelse unreachable; // unless closed upvalues are implemented
+                    const upvalue = frame.closure.upvalues[slot] orelse unreachable;
 
                     const value = switch (upvalue.state) {
                         .open => |index| self.stack[index],
-                        .closed => unreachable, // unless closed upvalues are implemented
+                        .closed => |v| v,
                     };
                     self.push(value);
                 },
@@ -175,13 +175,11 @@ pub const VirtualMachine = struct {
                     const slot = self.readByte();
                     const frame = self.currentFrame();
 
-                    const upvalue = frame.closure.upvalues[slot] orelse unreachable; // unless closed upvalues are implemented
+                    const upvalue = frame.closure.upvalues[slot] orelse unreachable;
 
                     switch (upvalue.state) {
-                        .open => |index| {
-                            self.stack[index] = self.peek(0);
-                        },
-                        .closed => unreachable, // unless closed upvalues are implemented
+                        .open => |index| self.stack[index] = self.peek(0),
+                        .closed => |*v| v.* = self.peek(0),
                     }
                 },
                 .OP_EQUAL => {
@@ -263,9 +261,16 @@ pub const VirtualMachine = struct {
                         }
                     }
                 },
+                .OP_CLOSE_UPVALUE => {
+                    self.closeUpvalues(self.stack_top - 1);
+                    _ = self.pop();
+                },
                 .OP_RETURN => {
                     const result = self.pop();
                     const slots = self.currentFrame().slots;
+
+                    self.closeUpvalues(slots);
+
                     self.frame_count -= 1;
 
                     if (self.frame_count == 0) {
@@ -362,6 +367,19 @@ pub const VirtualMachine = struct {
         }
 
         return created;
+    }
+
+    fn closeUpvalues(self: *VirtualMachine, last: usize) void {
+        while (self.open_upvalues) |upvalue| {
+            const index = upvalue.state.open;
+            if (index < last) {
+                break;
+            }
+
+            upvalue.state = .{ .closed = self.stack[index] };
+            self.open_upvalues = upvalue.next;
+            upvalue.next = null;
+        }
     }
 
     fn concatenate(self: *VirtualMachine) !void {
