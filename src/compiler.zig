@@ -560,7 +560,7 @@ pub const Compiler = struct {
             try self.errorAt(self.parser.previous, "Too many local variables in function.");
             return;
         }
-        self.scope.locals[self.scope.count] = .{ .name = name, .depth = null, .is_captured = true };
+        self.scope.locals[self.scope.count] = .{ .name = name, .depth = null, .is_captured = false };
         self.scope.count += 1;
     }
 
