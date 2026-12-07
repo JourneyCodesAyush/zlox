@@ -158,6 +158,9 @@ fn printObject(writer: *std.Io.Writer, value: Value) !void {
             const name = if (function.name) |n| n.chars else "<script>";
             try writer.print("<fn {s}>", .{name});
         },
+        .OBJ_UPVALUE => {
+            try writer.print("upvalue", .{});
+        },
     }
 }
 

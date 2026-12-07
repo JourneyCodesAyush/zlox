@@ -41,6 +41,7 @@ pub const Heap = struct {
         const function = try self.allocateObject(ObjectType.ObjFunction, .OBJ_FUNCTION);
 
         function.arity = 0;
+        function.upvalue_count = 0;
         function.name = null;
         function.chunk = ChunkType.Chunk.init();
 
@@ -59,6 +60,13 @@ pub const Heap = struct {
         function.arity = arity;
         function.function = native_function;
         return function;
+    }
+
+    pub fn newUpvalue(self: *Heap, slot: usize) !*ObjectType.ObjUpvalue {
+        const upvalue = try self.allocateObject(ObjectType.ObjUpvalue, .OBJ_UPVALUE);
+        upvalue.state = .{ .open = slot };
+        upvalue.next = null;
+        return upvalue;
     }
 
     pub fn copyString(self: *Heap, chars: []const u8) !*ObjectType.ObjString {
@@ -125,6 +133,10 @@ pub const Heap = struct {
             },
             .OBJ_CLOSURE => {
                 const s: *ObjectType.ObjClosure = @fieldParentPtr("obj", obj);
+                self.allocator.destroy(s);
+            },
+            .OBJ_UPVALUE => {
+                const s: *ObjectType.ObjUpvalue = @fieldParentPtr("obj", obj);
                 self.allocator.destroy(s);
             },
         }
@@ -427,4 +439,33 @@ test "closure values pass the closure type check and cast back" {
     try std.testing.expect(!ValueType.isNative(value));
     try std.testing.expect(!ValueType.isString(value));
     try std.testing.expect(ValueType.asClosure(value) == closure);
+}
+
+test "newUpvalue starts open at the given slot" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const upvalue = try heap.newUpvalue(3);
+
+    try std.testing.expect(upvalue.obj.obj_type == .OBJ_UPVALUE);
+    try std.testing.expectEqual(@as(usize, 3), upvalue.state.open);
+    try std.testing.expect(upvalue.next == null);
+}
+
+test "closed upvalue holds its value" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const upvalue = try heap.newUpvalue(0);
+    upvalue.state = .{ .closed = ValueType.numberVal(1) };
+
+    try std.testing.expectEqual(@as(f64, 1), ValueType.asNumber(upvalue.state.closed));
+}
+
+test "newFunction starts with no upvalues" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    try std.testing.expectEqual(@as(u16, 0), function.upvalue_count);
 }
