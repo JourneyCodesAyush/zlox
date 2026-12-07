@@ -155,7 +155,8 @@ fn printObject(writer: *std.Io.Writer, value: Value) !void {
         },
         .OBJ_CLOSURE => {
             const function = asClosure(value).function;
-            try writer.print("<fn {s}>", .{function.name.?.chars});
+            const name = if (function.name) |n| n.chars else "<script>";
+            try writer.print("<fn {s}>", .{name});
         },
     }
 }
