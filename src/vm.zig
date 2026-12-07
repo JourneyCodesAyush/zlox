@@ -42,6 +42,8 @@ pub const VirtualMachine = struct {
     stack: [STACK_MAX]ValueType.Value = undefined,
     stack_top: usize = 0,
 
+    open_upvalues: ?*ObjectType.ObjUpvalue = null,
+
     pub fn init(io: std.Io, allocator: std.mem.Allocator, writer: *std.Io.Writer, stderr_writer: *std.Io.Writer) VirtualMachine {
         return .{
             .io = io,
@@ -158,8 +160,29 @@ pub const VirtualMachine = struct {
                         return .INTERPRET_RUNTIME_ERROR;
                     }
                 },
-                .OP_GET_UPVALUE, .OP_SET_UPVALUE => {
-                    @panic("TODO: upvalue access");
+                .OP_GET_UPVALUE => {
+                    const slot = self.readByte();
+                    const frame = self.currentFrame();
+                    const upvalue = frame.closure.upvalues[slot] orelse unreachable; // unless closed upvalues are implemented
+
+                    const value = switch (upvalue.state) {
+                        .open => |index| self.stack[index],
+                        .closed => unreachable, // unless closed upvalues are implemented
+                    };
+                    self.push(value);
+                },
+                .OP_SET_UPVALUE => {
+                    const slot = self.readByte();
+                    const frame = self.currentFrame();
+
+                    const upvalue = frame.closure.upvalues[slot] orelse unreachable; // unless closed upvalues are implemented
+
+                    switch (upvalue.state) {
+                        .open => |index| {
+                            self.stack[index] = self.peek(0);
+                        },
+                        .closed => unreachable, // unless closed upvalues are implemented
+                    }
                 },
                 .OP_EQUAL => {
                     const a = self.pop();
@@ -228,9 +251,16 @@ pub const VirtualMachine = struct {
                     const closure = try self.heap.newClosure(function);
                     self.push(ValueType.objVal(&closure.obj));
 
-                    for (0..closure.upvalues.len) |_| {
-                        _ = self.readByte(); // is_local
-                        _ = self.readByte(); // index
+                    const frame = self.currentFrame();
+                    for (0..closure.upvalues.len) |i| {
+                        const is_local = self.readByte();
+                        const index = self.readByte();
+                        if (is_local == 1) {
+                            closure.upvalues[i] =
+                                try self.captureUpvalue(frame.slots + index);
+                        } else {
+                            closure.upvalues[i] = frame.closure.upvalues[index];
+                        }
                     }
                 },
                 .OP_RETURN => {
@@ -294,6 +324,44 @@ pub const VirtualMachine = struct {
         };
         self.frame_count += 1;
         return true;
+    }
+
+    fn captureUpvalue(self: *VirtualMachine, slot: usize) !*ObjectType.ObjUpvalue {
+        var previous: ?*ObjectType.ObjUpvalue = null;
+        var current = self.open_upvalues;
+
+        // Find the correct position in the sorted list.
+        while (current) |upvalue| {
+            const location = switch (upvalue.state) {
+                .open => |index| index,
+                .closed => unreachable, // unless closed upvalues are implemented
+            };
+
+            if (location <= slot) break;
+
+            previous = upvalue;
+            current = upvalue.next;
+        }
+
+        // Reuse an existing upvalue if it captures this slot.
+        if (current) |upvalue| {
+            if (upvalue.state.open == slot) {
+                return upvalue;
+            }
+        }
+
+        // Create a new upvalue.
+        const created = try self.heap.newUpvalue(slot);
+        created.next = current;
+
+        // Insert into the linked list.
+        if (previous) |prev| {
+            prev.next = created;
+        } else {
+            self.open_upvalues = created;
+        }
+
+        return created;
     }
 
     fn concatenate(self: *VirtualMachine) !void {
@@ -360,6 +428,7 @@ pub const VirtualMachine = struct {
     fn resetStack(self: *VirtualMachine) void {
         self.stack_top = 0;
         self.frame_count = 0;
+        self.open_upvalues = null;
     }
 
     fn currentFrame(self: *VirtualMachine) *CallFrame {
