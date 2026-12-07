@@ -45,6 +45,8 @@ pub const ObjFunction = struct {
 pub const ObjClosure = struct {
     obj: Obj,
     function: *ObjFunction,
+    /// owned slice; the upvalue objects themselves are owned by the heap list
+    upvalues: []?*ObjUpvalue,
 };
 
 pub const NativeFn = *const fn (io: std.Io, args: []const Value) Value;

@@ -49,8 +49,13 @@ pub const Heap = struct {
     }
 
     pub fn newClosure(self: *Heap, function: *ObjectType.ObjFunction) !*ObjectType.ObjClosure {
+        const upvalues = try self.allocator.alloc(?*ObjectType.ObjUpvalue, function.upvalue_count);
+        errdefer self.allocator.free(upvalues);
+        @memset(upvalues, null);
+
         const closure = try self.allocateObject(ObjectType.ObjClosure, .OBJ_CLOSURE);
         closure.function = function;
+        closure.upvalues = upvalues;
         return closure;
     }
 
@@ -133,6 +138,9 @@ pub const Heap = struct {
             },
             .OBJ_CLOSURE => {
                 const s: *ObjectType.ObjClosure = @fieldParentPtr("obj", obj);
+
+                // function is borrowed, not freed here
+                self.allocator.free(s.upvalues);
                 self.allocator.destroy(s);
             },
             .OBJ_UPVALUE => {
@@ -439,6 +447,37 @@ test "closure values pass the closure type check and cast back" {
     try std.testing.expect(!ValueType.isNative(value));
     try std.testing.expect(!ValueType.isString(value));
     try std.testing.expect(ValueType.asClosure(value) == closure);
+}
+
+test "newClosure sizes its upvalue array from the function" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    function.upvalue_count = 3;
+    const closure = try heap.newClosure(function);
+
+    try std.testing.expectEqual(@as(usize, 3), closure.upvalues.len);
+    for (closure.upvalues) |upvalue| try std.testing.expect(upvalue == null);
+}
+
+test "newClosure with no upvalues has an empty array" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const closure = try heap.newClosure(try heap.newFunction());
+    try std.testing.expectEqual(@as(usize, 0), closure.upvalues.len);
+}
+
+test "heap frees a closure and its upvalue objects once" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    function.upvalue_count = 1;
+    const closure = try heap.newClosure(function);
+    closure.upvalues[0] = try heap.newUpvalue(0);
+    // testing allocator reports a leak or double free at deinit
 }
 
 test "newUpvalue starts open at the given slot" {
