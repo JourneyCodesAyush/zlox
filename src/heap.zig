@@ -154,6 +154,79 @@ pub const Heap = struct {
         return true;
     }
 
+    /// Frees every object that is not reachable.
+    ///
+    /// Contract: the caller has already marked all roots except globals
+    /// (the VM marks the stack, frames and open upvalues first). Globals are
+    /// marked here because the heap owns them.
+    pub fn collect(self: *Heap) void {
+        const before = self.bytes_allocated;
+        if (comptime DEBUG_LOG_GC) {
+            std.debug.print("-- GC begin\n", .{});
+        }
+
+        self.markGlobals();
+        self.traceReferences();
+        self.removeWhiteStrings();
+        self.sweep();
+
+        self.next_gc = @max(self.bytes_allocated * GC_HEAP_GROW_FACTOR, INITIAL_GC_THRESHOLD);
+        self.should_collect = false;
+        const after = self.bytes_allocated;
+
+        if (comptime DEBUG_LOG_GC) {
+            std.debug.print("-- GC end\n", .{});
+            std.debug.print(
+                "   collected {d} bytes (from {d} to {d}) next at {d}\n",
+                .{ before - after, before, after, self.next_gc },
+            );
+        }
+    }
+
+    fn removeWhiteStrings(self: *Heap) void {
+        var strings_to_remove: std.ArrayList(*ObjectType.ObjString) = .empty;
+        defer strings_to_remove.deinit(self.allocator);
+
+        var it = self.strings.iterator();
+        while (it.next()) |entry| {
+            if (!entry.value_ptr.*.obj.is_marked) {
+                strings_to_remove.append(
+                    self.allocator,
+                    entry.value_ptr.*,
+                ) catch {
+                    @panic("out of memory during GC");
+                };
+            }
+        }
+
+        while (strings_to_remove.pop()) |objstring| {
+            _ = self.strings.remove(objstring.chars);
+        }
+    }
+
+    fn sweep(self: *Heap) void {
+        var previous: ?*ObjectType.Obj = null;
+        var object: ?*ObjectType.Obj = self.objects;
+
+        while (object) |current| {
+            if (current.is_marked) {
+                current.is_marked = false;
+                previous = current;
+                object = current.next;
+            } else {
+                const unreached = current;
+                object = current.next;
+
+                if (previous) |prev| {
+                    prev.next = object;
+                } else {
+                    self.objects = object;
+                }
+                self.freeObject(unreached);
+            }
+        }
+    }
+
     pub fn traceReferences(self: *Heap) void {
         while (self.gray_stack.pop()) |object| {
             self.blackenObject(object);
@@ -961,4 +1034,229 @@ test "shared references mark an object only once" {
 
     try std.testing.expect(shared.obj.is_marked);
     try std.testing.expectEqual(@as(usize, 0), heap.gray_stack.items.len);
+}
+
+test "collect frees unreachable strings and updates byte accounting" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    _ = try heap.copyString("hello");
+
+    const expected =
+        @sizeOf(ObjectType.ObjString) + "hello".len;
+
+    try std.testing.expectEqual(expected, heap.bytes_allocated);
+
+    heap.collect();
+
+    try std.testing.expectEqual(@as(usize, 0), heap.bytes_allocated);
+    try std.testing.expect(heap.objects == null);
+    try std.testing.expectEqual(@as(u32, 0), heap.strings.count());
+}
+
+test "collect preserves reachable objects and clears their marks" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const string = try heap.copyString("root");
+
+    heap.markObject(&string.obj);
+    heap.collect();
+
+    try std.testing.expect(heap.objects == &string.obj);
+    try std.testing.expect(string.obj.is_marked == false);
+    try std.testing.expectEqual(
+        @sizeOf(ObjectType.ObjString) + 4,
+        heap.bytes_allocated,
+    );
+}
+
+test "sweep correctly unlinks unreachable head middle and tail objects" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    _ = try heap.newFunction();
+    const middle = try heap.newFunction();
+    const head = try heap.newFunction();
+
+    // List: head -> middle -> tail
+    try std.testing.expect(heap.objects == &head.obj);
+
+    // Keep only the middle object.
+    middle.obj.is_marked = true;
+
+    heap.sweep();
+
+    try std.testing.expect(heap.objects == &middle.obj);
+    try std.testing.expect(middle.obj.next == null);
+    try std.testing.expect(!middle.obj.is_marked);
+
+    try std.testing.expectEqual(
+        @sizeOf(ObjectType.ObjFunction),
+        heap.bytes_allocated,
+    );
+}
+
+test "copyString reinterns a string after its previous object is collected" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    _ = try heap.copyString("hello");
+
+    heap.collect();
+
+    try std.testing.expect(heap.objects == null);
+    try std.testing.expectEqual(@as(u32, 0), heap.strings.count());
+
+    const replacement = try heap.copyString("hello");
+
+    try std.testing.expectEqualStrings("hello", replacement.chars);
+    try std.testing.expect(heap.objects == &replacement.obj);
+}
+
+test "collect preserves reachable closure graph" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    const name = try heap.copyString("add");
+    const constant = try heap.copyString("constant");
+    const captured = try heap.copyString("captured");
+
+    function.name = name;
+
+    try function.chunk.constants.append(
+        heap.allocator,
+        ValueType.objVal(&constant.obj),
+    );
+
+    function.upvalue_count = 1;
+
+    const closure = try heap.newClosure(function);
+
+    const upvalue = try heap.newUpvalue(0);
+    upvalue.state = .{ .closed = ValueType.objVal(&captured.obj) };
+    closure.upvalues[0] = upvalue;
+
+    // Root the closure through a global.
+    const global_name = try heap.copyString("test");
+    try heap.defineGlobal(
+        global_name,
+        ValueType.objVal(&closure.obj),
+    );
+
+    heap.collect();
+
+    // Closure and function survive.
+    try std.testing.expect(closure.function == function);
+    try std.testing.expect(function.name.? == name);
+
+    // Function name and constants survive.
+    try std.testing.expectEqualStrings("add", name.chars);
+    try std.testing.expectEqualStrings("constant", constant.chars);
+
+    // Upvalue survives and retains its captured object.
+    try std.testing.expect(closure.upvalues[0].? == upvalue);
+
+    try std.testing.expect(
+        ValueType.isObj(upvalue.state.closed),
+    );
+
+    try std.testing.expect(
+        ValueType.asObj(upvalue.state.closed) == &captured.obj,
+    );
+
+    try std.testing.expectEqualStrings(
+        "captured",
+        captured.chars,
+    );
+
+    // Every surviving object has been reset for the next GC cycle.
+    try std.testing.expect(!closure.obj.is_marked);
+    try std.testing.expect(!function.obj.is_marked);
+    try std.testing.expect(!name.obj.is_marked);
+    try std.testing.expect(!constant.obj.is_marked);
+    try std.testing.expect(!captured.obj.is_marked);
+    try std.testing.expect(!upvalue.obj.is_marked);
+}
+
+test "collect can run repeatedly" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const root = try heap.copyString("root");
+
+    try heap.defineGlobal(root, ValueType.nil_val);
+
+    heap.collect();
+
+    try std.testing.expect(root.obj.is_marked == false);
+    try std.testing.expect(heap.objects == &root.obj);
+
+    heap.collect();
+
+    try std.testing.expect(root.obj.is_marked == false);
+    try std.testing.expect(heap.objects == &root.obj);
+    try std.testing.expectEqual(
+        @sizeOf(ObjectType.ObjString) + 4,
+        heap.bytes_allocated,
+    );
+}
+
+test "collect preserves shared reachable strings" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const shared = try heap.copyString("shared");
+
+    const first = try heap.newFunction();
+    const second = try heap.newFunction();
+
+    first.name = shared;
+    second.name = shared;
+
+    const first_root = try heap.copyString("first");
+    const second_root = try heap.copyString("second");
+
+    try heap.defineGlobal(first_root, ValueType.objVal(&first.obj));
+    try heap.defineGlobal(second_root, ValueType.objVal(&second.obj));
+
+    heap.collect();
+
+    try std.testing.expect(!shared.obj.is_marked);
+    try std.testing.expect(!first.obj.is_marked);
+    try std.testing.expect(!second.obj.is_marked);
+
+    try std.testing.expect(heap.strings.get("shared").? == shared);
+}
+
+test "collect on an empty heap keeps next_gc at the initial threshold" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    heap.collect();
+
+    try std.testing.expectEqual(@as(usize, INITIAL_GC_THRESHOLD), heap.next_gc);
+    try std.testing.expect(!heap.should_collect);
+}
+
+test "collect frees an unreachable closure, its upvalue slice and upvalues" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    function.upvalue_count = 2;
+
+    const closure = try heap.newClosure(function);
+
+    const upvalue = try heap.newUpvalue(0);
+    upvalue.state = .{ .closed = ValueType.numberVal(1) };
+    closure.upvalues[0] = upvalue;
+
+    try std.testing.expect(heap.bytes_allocated > 0);
+
+    heap.collect();
+
+    try std.testing.expectEqual(@as(usize, 0), heap.bytes_allocated);
+    try std.testing.expect(heap.objects == null);
 }
