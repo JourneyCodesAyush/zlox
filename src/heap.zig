@@ -6,7 +6,7 @@ const ValueType = @import("value.zig");
 pub const Heap = struct {
     allocator: std.mem.Allocator,
     strings: std.StringHashMapUnmanaged(*ObjectType.ObjString) = .empty,
-    globals: std.StringHashMapUnmanaged(ValueType.Value) = .empty,
+    globals: std.AutoHashMapUnmanaged(*ObjectType.ObjString, ValueType.Value) = .empty,
     objects: ?*ObjectType.Obj = null,
 
     pub fn init(allocator: std.mem.Allocator) Heap {
@@ -102,19 +102,19 @@ pub const Heap = struct {
         name: *ObjectType.ObjString,
         value: ValueType.Value,
     ) !void {
-        try self.globals.put(self.allocator, name.chars, value);
+        try self.globals.put(self.allocator, name, value);
     }
 
     pub fn getGlobal(self: *Heap, name: *ObjectType.ObjString) ?ValueType.Value {
-        return self.globals.get(name.chars);
+        return self.globals.get(name);
     }
 
     pub fn setGlobal(self: *Heap, name: *ObjectType.ObjString, value: ValueType.Value) !bool {
-        if (!self.globals.contains(name.chars)) {
+        if (!self.globals.contains(name)) {
             return false;
         }
 
-        try self.globals.put(self.allocator, name.chars, value);
+        try self.globals.put(self.allocator, name, value);
 
         return true;
     }
@@ -507,4 +507,62 @@ test "newFunction starts with no upvalues" {
 
     const function = try heap.newFunction();
     try std.testing.expectEqual(@as(u16, 0), function.upvalue_count);
+}
+
+test "globals can be looked up using separately interned names" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const defined_name = try heap.copyString("x");
+    const lookup_name = try heap.copyString("x");
+
+    try std.testing.expect(defined_name == lookup_name);
+
+    try heap.defineGlobal(defined_name, ValueType.numberVal(42));
+
+    const result = heap.getGlobal(lookup_name);
+
+    try std.testing.expect(result != null);
+    try std.testing.expectEqual(@as(f64, 42), ValueType.asNumber(result.?));
+}
+
+test "setGlobal returns false when the name does not exist" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const name = try heap.copyString("missing");
+
+    const result = try heap.setGlobal(name, ValueType.numberVal(42));
+
+    try std.testing.expect(!result);
+    try std.testing.expectEqual(@as(u32, 0), heap.globals.count());
+    try std.testing.expect(heap.getGlobal(name) == null);
+}
+
+test "setGlobal updates an existing global" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const name = try heap.copyString("x");
+
+    try heap.defineGlobal(name, ValueType.numberVal(10));
+
+    const result = try heap.setGlobal(name, ValueType.numberVal(42));
+
+    try std.testing.expect(result);
+
+    const value = heap.getGlobal(name);
+    try std.testing.expect(value != null);
+    try std.testing.expectEqual(@as(f64, 42), ValueType.asNumber(value.?));
+}
+
+test "heap deinit frees globals and their strings without leaks" {
+    var heap = Heap.init(std.testing.allocator);
+
+    const name = try heap.copyString("global");
+    try heap.defineGlobal(name, ValueType.numberVal(42));
+
+    // Deinit must free both the globals map allocation and
+    // the interned string owned by the heap.
+    heap.deinit();
 }
