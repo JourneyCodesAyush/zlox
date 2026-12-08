@@ -93,8 +93,32 @@ pub const VirtualMachine = struct {
         try self.heap.defineGlobal(name_string, ValueType.objVal(&native.obj));
     }
 
+    fn collectGarbage(self: *VirtualMachine) void {
+        self.markRoots();
+        self.heap.collect();
+    }
+
+    fn markRoots(self: *VirtualMachine) void {
+        for (0..self.stack_top) |i| {
+            self.heap.markValue(self.stack[i]);
+        }
+
+        for (0..self.frame_count) |i| {
+            self.heap.markObject(&self.frames[i].closure.obj);
+        }
+
+        var upvalue = self.open_upvalues;
+        while (upvalue) |uv| : (upvalue = uv.next) {
+            self.heap.markObject(&uv.obj);
+        }
+    }
+
     fn run(self: *VirtualMachine) !InterpretResult {
         while (true) {
+            if (self.heap.should_collect) {
+                self.collectGarbage();
+            }
+
             if (comptime DEBUG_TRACE_EXECUTION) {
                 try self.stderr_writer.print("          ", .{});
                 for (0..self.stack_top) |i| {
