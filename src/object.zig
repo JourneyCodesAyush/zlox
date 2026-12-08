@@ -13,6 +13,7 @@ pub const ObjType = enum {
 
 pub const Obj = struct {
     obj_type: ObjType,
+    is_marked: bool,
     next: ?*Obj,
 };
 

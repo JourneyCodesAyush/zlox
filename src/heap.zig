@@ -3,11 +3,24 @@ const ObjectType = @import("object.zig");
 const ChunkType = @import("chunk.zig");
 const ValueType = @import("value.zig");
 
+const DEBUG_STRESS_GC = @import("common.zig").DEBUG_STRESS_GC;
+const DEBUG_LOG_GC = @import("common.zig").DEBUG_LOG_GC;
+
+const INITIAL_GC_THRESHOLD = 1024 * 1024;
+const GC_HEAP_GROW_FACTOR = 2;
+
 pub const Heap = struct {
     allocator: std.mem.Allocator,
     strings: std.StringHashMapUnmanaged(*ObjectType.ObjString) = .empty,
     globals: std.AutoHashMapUnmanaged(*ObjectType.ObjString, ValueType.Value) = .empty,
     objects: ?*ObjectType.Obj = null,
+
+    /// Initially `0`
+    bytes_allocated: usize = 0,
+
+    /// Arbitrary value, same as in the book (`1 MB`)
+    next_gc: usize = INITIAL_GC_THRESHOLD,
+    should_collect: bool = false,
 
     pub fn init(allocator: std.mem.Allocator) Heap {
         return .{
@@ -25,6 +38,8 @@ pub const Heap = struct {
         self.objects = null;
         self.strings.deinit(self.allocator);
         self.globals.deinit(self.allocator);
+
+        std.debug.assert(self.bytes_allocated == 0);
     }
 
     fn allocateObject(self: *Heap, comptime T: type, obj_type: ObjectType.ObjType) !*T {
@@ -32,8 +47,15 @@ pub const Heap = struct {
             if (!@hasField(T, "obj")) @compileError(@typeName(T) ++ " needs an `obj: Obj` field");
         }
         const ptr = try self.allocator.create(T);
-        ptr.obj = .{ .obj_type = obj_type, .next = self.objects };
+        ptr.obj = .{ .obj_type = obj_type, .is_marked = false, .next = self.objects };
         self.objects = &ptr.obj;
+
+        self.bytes_allocated += @sizeOf(T);
+
+        if (DEBUG_STRESS_GC or self.bytes_allocated > self.next_gc) {
+            self.should_collect = true;
+        }
+
         return ptr;
     }
 
@@ -56,6 +78,9 @@ pub const Heap = struct {
         const closure = try self.allocateObject(ObjectType.ObjClosure, .OBJ_CLOSURE);
         closure.function = function;
         closure.upvalues = upvalues;
+
+        self.bytes_allocated += (upvalues.len * @sizeOf(?*ObjectType.ObjUpvalue));
+
         return closure;
     }
 
@@ -94,6 +119,8 @@ pub const Heap = struct {
 
         self.strings.putAssumeCapacity(s.chars, s); // can't fail now
 
+        self.bytes_allocated += s.chars.len;
+
         return s;
     }
 
@@ -124,20 +151,33 @@ pub const Heap = struct {
             .OBJ_STRING => {
                 const s: *ObjectType.ObjString = @fieldParentPtr("obj", obj);
 
+                self.bytes_allocated -= s.chars.len;
+                self.bytes_allocated -= @sizeOf(ObjectType.ObjString);
+
                 self.allocator.free(s.chars);
                 self.allocator.destroy(s);
             },
             .OBJ_FUNCTION => {
                 const s: *ObjectType.ObjFunction = @fieldParentPtr("obj", obj);
+
+                self.bytes_allocated -= @sizeOf(ObjectType.ObjFunction);
+
                 s.chunk.deinit(self.allocator);
                 self.allocator.destroy(s);
             },
             .OBJ_NATIVE => {
                 const s: *ObjectType.ObjNative = @fieldParentPtr("obj", obj);
+
+                self.bytes_allocated -= @sizeOf(ObjectType.ObjNative);
+
                 self.allocator.destroy(s);
             },
             .OBJ_CLOSURE => {
                 const s: *ObjectType.ObjClosure = @fieldParentPtr("obj", obj);
+
+                self.bytes_allocated -= (s.upvalues.len * @sizeOf(?*ObjectType.ObjUpvalue));
+
+                self.bytes_allocated -= @sizeOf(ObjectType.ObjClosure);
 
                 // function is borrowed, not freed here
                 self.allocator.free(s.upvalues);
@@ -145,6 +185,9 @@ pub const Heap = struct {
             },
             .OBJ_UPVALUE => {
                 const s: *ObjectType.ObjUpvalue = @fieldParentPtr("obj", obj);
+
+                self.bytes_allocated -= @sizeOf(ObjectType.ObjUpvalue);
+
                 self.allocator.destroy(s);
             },
         }
@@ -565,4 +608,94 @@ test "heap deinit frees globals and their strings without leaks" {
     // Deinit must free both the globals map allocation and
     // the interned string owned by the heap.
     heap.deinit();
+}
+
+test "copyString accounts for string struct and character bytes" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    _ = try heap.copyString("abc");
+
+    try std.testing.expectEqual(
+        @sizeOf(ObjectType.ObjString) + 3,
+        heap.bytes_allocated,
+    );
+}
+
+test "interning an existing string does not increase bytes allocated" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    _ = try heap.copyString("abc");
+
+    const expected = @sizeOf(ObjectType.ObjString) + 3;
+
+    try std.testing.expectEqual(expected, heap.bytes_allocated);
+
+    _ = try heap.copyString("abc");
+
+    try std.testing.expectEqual(expected, heap.bytes_allocated);
+}
+
+test "takeString on an interned string does not change bytes allocated" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    _ = try heap.copyString("abc");
+
+    const before = heap.bytes_allocated;
+
+    const buffer = try std.testing.allocator.dupe(u8, "abc");
+    const string = try heap.takeString(buffer);
+
+    try std.testing.expectEqualStrings("abc", string.chars);
+    try std.testing.expectEqual(before, heap.bytes_allocated);
+}
+
+test "newClosure accounts for its upvalue slice" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    function.upvalue_count = 3;
+
+    _ = try heap.newClosure(function);
+
+    const expected =
+        @sizeOf(ObjectType.ObjFunction) +
+        @sizeOf(ObjectType.ObjClosure) +
+        (3 * @sizeOf(?*ObjectType.ObjUpvalue));
+
+    try std.testing.expectEqual(expected, heap.bytes_allocated);
+}
+
+test "heap accounts for allocations across object types" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    // String: struct + character buffer.
+    _ = try heap.copyString("abc");
+
+    // Function.
+    const function = try heap.newFunction();
+
+    // Native function.
+    _ = try heap.newNative(dummyNative, 0);
+
+    // Upvalue.
+    _ = try heap.newUpvalue(0);
+
+    // Closure with three upvalue slots.
+    function.upvalue_count = 3;
+    _ = try heap.newClosure(function);
+
+    const expected =
+        (@sizeOf(ObjectType.ObjString) + 3) +
+        @sizeOf(ObjectType.ObjFunction) +
+        @sizeOf(ObjectType.ObjNative) +
+        @sizeOf(ObjectType.ObjUpvalue) +
+        @sizeOf(ObjectType.ObjClosure) +
+        (3 * @sizeOf(?*ObjectType.ObjUpvalue));
+
+    try std.testing.expectEqual(expected, heap.bytes_allocated);
 }
