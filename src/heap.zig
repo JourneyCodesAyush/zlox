@@ -54,7 +54,7 @@ pub const Heap = struct {
         ptr.obj = .{ .obj_type = obj_type, .is_marked = false, .next = self.objects };
         self.objects = &ptr.obj;
 
-        self.bytes_allocated += @sizeOf(T);
+        self.trackAlloc(@sizeOf(T));
 
         if (comptime DEBUG_LOG_GC) {
             std.debug.print("{*} allocate {d} for {s}\n", .{ ptr, @sizeOf(T), @tagName(obj_type) });
@@ -65,6 +65,19 @@ pub const Heap = struct {
         }
 
         return ptr;
+    }
+
+    /// Increases the heap's tracked allocated-byte count by `bytes`.
+    fn trackAlloc(self: *Heap, bytes: usize) void {
+        self.bytes_allocated += bytes;
+    }
+
+    /// Decreases the heap's tracked allocated-byte count by `bytes`.
+    ///
+    /// Asserts that the heap has enough tracked bytes to cover the deallocation
+    fn trackFree(self: *Heap, bytes: usize) void {
+        std.debug.assert(self.bytes_allocated >= bytes);
+        self.bytes_allocated -= bytes;
     }
 
     pub fn newFunction(self: *Heap) !*ObjectType.ObjFunction {
@@ -87,7 +100,7 @@ pub const Heap = struct {
         closure.function = function;
         closure.upvalues = upvalues;
 
-        self.bytes_allocated += (upvalues.len * @sizeOf(?*ObjectType.ObjUpvalue));
+        self.trackAlloc(upvalues.len * @sizeOf(?*ObjectType.ObjUpvalue));
 
         return closure;
     }
@@ -127,7 +140,7 @@ pub const Heap = struct {
 
         self.strings.putAssumeCapacity(s.chars, s); // can't fail now
 
-        self.bytes_allocated += s.chars.len;
+        self.trackAlloc(s.chars.len);
 
         return s;
     }
@@ -313,8 +326,8 @@ pub const Heap = struct {
             .OBJ_STRING => {
                 const s: *ObjectType.ObjString = @fieldParentPtr("obj", obj);
 
-                self.bytes_allocated -= s.chars.len;
-                self.bytes_allocated -= @sizeOf(ObjectType.ObjString);
+                self.trackFree(s.chars.len);
+                self.trackFree(@sizeOf(ObjectType.ObjString));
 
                 self.allocator.free(s.chars);
                 self.allocator.destroy(s);
@@ -322,7 +335,7 @@ pub const Heap = struct {
             .OBJ_FUNCTION => {
                 const s: *ObjectType.ObjFunction = @fieldParentPtr("obj", obj);
 
-                self.bytes_allocated -= @sizeOf(ObjectType.ObjFunction);
+                self.trackFree(@sizeOf(ObjectType.ObjFunction));
 
                 s.chunk.deinit(self.allocator);
                 self.allocator.destroy(s);
@@ -330,16 +343,15 @@ pub const Heap = struct {
             .OBJ_NATIVE => {
                 const s: *ObjectType.ObjNative = @fieldParentPtr("obj", obj);
 
-                self.bytes_allocated -= @sizeOf(ObjectType.ObjNative);
+                self.trackFree(@sizeOf(ObjectType.ObjNative));
 
                 self.allocator.destroy(s);
             },
             .OBJ_CLOSURE => {
                 const s: *ObjectType.ObjClosure = @fieldParentPtr("obj", obj);
 
-                self.bytes_allocated -= (s.upvalues.len * @sizeOf(?*ObjectType.ObjUpvalue));
-
-                self.bytes_allocated -= @sizeOf(ObjectType.ObjClosure);
+                self.trackFree(s.upvalues.len * @sizeOf(?*ObjectType.ObjUpvalue));
+                self.trackFree(@sizeOf(ObjectType.ObjClosure));
 
                 // function is borrowed, not freed here
                 self.allocator.free(s.upvalues);
@@ -348,7 +360,7 @@ pub const Heap = struct {
             .OBJ_UPVALUE => {
                 const s: *ObjectType.ObjUpvalue = @fieldParentPtr("obj", obj);
 
-                self.bytes_allocated -= @sizeOf(ObjectType.ObjUpvalue);
+                self.trackFree(@sizeOf(ObjectType.ObjUpvalue));
 
                 self.allocator.destroy(s);
             },
