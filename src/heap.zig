@@ -22,6 +22,9 @@ pub const Heap = struct {
     next_gc: usize = INITIAL_GC_THRESHOLD,
     should_collect: bool = false,
 
+    /// Stays out of byte-accounting
+    gray_stack: std.ArrayList(*ObjectType.Obj) = .empty,
+
     pub fn init(allocator: std.mem.Allocator) Heap {
         return .{
             .allocator = allocator,
@@ -38,6 +41,7 @@ pub const Heap = struct {
         self.objects = null;
         self.strings.deinit(self.allocator);
         self.globals.deinit(self.allocator);
+        self.gray_stack.deinit(self.allocator);
 
         std.debug.assert(self.bytes_allocated == 0);
     }
@@ -51,6 +55,10 @@ pub const Heap = struct {
         self.objects = &ptr.obj;
 
         self.bytes_allocated += @sizeOf(T);
+
+        if (comptime DEBUG_LOG_GC) {
+            std.debug.print("{*} allocate {d} for {s}\n", .{ ptr, @sizeOf(T), @tagName(obj_type) });
+        }
 
         if (DEBUG_STRESS_GC or self.bytes_allocated > self.next_gc) {
             self.should_collect = true;
@@ -146,7 +154,88 @@ pub const Heap = struct {
         return true;
     }
 
+    pub fn traceReferences(self: *Heap) void {
+        while (self.gray_stack.pop()) |object| {
+            self.blackenObject(object);
+        }
+    }
+
+    fn blackenObject(self: *Heap, obj: ?*ObjectType.Obj) void {
+        const object = obj orelse return;
+
+        if (comptime DEBUG_LOG_GC) {
+            std.debug.print("{*} blacken {s}\n", .{ object, @tagName(object.obj_type) });
+        }
+
+        switch (object.obj_type) {
+            .OBJ_CLOSURE => {
+                const closure: *ObjectType.ObjClosure = @fieldParentPtr("obj", object);
+
+                self.markObject(&closure.function.obj);
+                for (closure.upvalues) |upvalue| {
+                    if (upvalue) |uv| {
+                        self.markObject(&uv.obj);
+                    }
+                }
+            },
+            .OBJ_FUNCTION => {
+                const function: *ObjectType.ObjFunction = @fieldParentPtr("obj", object);
+
+                if (function.name) |name| {
+                    self.markObject(&name.obj);
+                }
+
+                for (function.chunk.constants.items) |value| {
+                    self.markValue(value);
+                }
+            },
+            .OBJ_UPVALUE => {
+                const upvalue: *ObjectType.ObjUpvalue = @fieldParentPtr("obj", object);
+
+                switch (upvalue.state) {
+                    .closed => |value| self.markValue(value),
+                    .open => {},
+                }
+            },
+            .OBJ_NATIVE, .OBJ_STRING => {},
+        }
+    }
+
+    pub fn markGlobals(self: *Heap) void {
+        var it = self.globals.iterator();
+        while (it.next()) |entry| {
+            self.markObject(&entry.key_ptr.*.obj);
+            self.markValue(entry.value_ptr.*);
+        }
+    }
+
+    pub fn markValue(self: *Heap, value: ValueType.Value) void {
+        if (ValueType.isObj(value)) {
+            self.markObject(ValueType.asObj(value));
+        }
+    }
+
+    pub fn markObject(self: *Heap, obj: ?*ObjectType.Obj) void {
+        const object = obj orelse return;
+
+        if (object.is_marked) return;
+
+        if (comptime DEBUG_LOG_GC) {
+            std.debug.print("{*} mark {s}\n", .{ object, @tagName(object.obj_type) });
+        }
+
+        object.is_marked = true;
+
+        self.gray_stack.append(self.allocator, object) catch {
+            @panic("out of memory during GC");
+        };
+    }
+
     fn freeObject(self: *Heap, obj: *ObjectType.Obj) void {
+        if (comptime DEBUG_LOG_GC) {
+            std.debug.print("{*} free type {s}\n", .{ obj, @tagName(obj.obj_type) });
+        }
+
         switch (obj.obj_type) {
             .OBJ_STRING => {
                 const s: *ObjectType.ObjString = @fieldParentPtr("obj", obj);
@@ -698,4 +787,178 @@ test "heap accounts for allocations across object types" {
         (3 * @sizeOf(?*ObjectType.ObjUpvalue));
 
     try std.testing.expectEqual(expected, heap.bytes_allocated);
+}
+
+test "marking a string marks it" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const string = try heap.copyString("hello");
+
+    heap.markObject(&string.obj);
+
+    try std.testing.expect(string.obj.is_marked);
+    try std.testing.expectEqual(@as(usize, 1), heap.gray_stack.items.len);
+}
+
+test "marking an object twice adds it to the gray stack only once" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const string = try heap.copyString("hello");
+
+    heap.markObject(&string.obj);
+    heap.markObject(&string.obj);
+
+    try std.testing.expect(string.obj.is_marked);
+    try std.testing.expectEqual(@as(usize, 1), heap.gray_stack.items.len);
+}
+
+test "closed upvalue marks its referenced value" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const string = try heap.copyString("captured");
+    const upvalue = try heap.newUpvalue(0);
+
+    upvalue.state = .{ .closed = ValueType.objVal(&string.obj) };
+
+    heap.markObject(&upvalue.obj);
+    heap.traceReferences();
+
+    try std.testing.expect(upvalue.obj.is_marked);
+    try std.testing.expect(string.obj.is_marked);
+    try std.testing.expectEqual(@as(usize, 0), heap.gray_stack.items.len);
+}
+
+test "open upvalue does not mark any referenced objects" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const string = try heap.copyString("not captured yet");
+    const upvalue = try heap.newUpvalue(3);
+
+    heap.markObject(&upvalue.obj);
+    heap.traceReferences();
+
+    try std.testing.expect(upvalue.obj.is_marked);
+    try std.testing.expect(!string.obj.is_marked);
+    try std.testing.expectEqual(@as(usize, 0), heap.gray_stack.items.len);
+}
+
+test "unreachable objects remain unmarked" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const root = try heap.copyString("root");
+    const unreachable_string = try heap.copyString("unreachable");
+
+    heap.markObject(&root.obj);
+    heap.traceReferences();
+
+    try std.testing.expect(root.obj.is_marked);
+    try std.testing.expect(!unreachable_string.obj.is_marked);
+}
+
+test "globals mark their keys and values" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const name = try heap.copyString("global");
+    const value = try heap.copyString("hello");
+
+    try heap.defineGlobal(name, ValueType.objVal(&value.obj));
+
+    heap.markGlobals();
+    heap.traceReferences();
+
+    try std.testing.expect(name.obj.is_marked);
+    try std.testing.expect(value.obj.is_marked);
+    try std.testing.expectEqual(@as(usize, 0), heap.gray_stack.items.len);
+}
+
+test "closure marks its function name constants and upvalues" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+
+    const name = try heap.copyString("myFunction");
+    const constant = try heap.copyString("constant");
+    const captured = try heap.copyString("captured");
+
+    function.name = name;
+
+    try function.chunk.constants.append(
+        heap.allocator,
+        ValueType.objVal(&constant.obj),
+    );
+
+    function.upvalue_count = 1;
+
+    const closure = try heap.newClosure(function);
+
+    const upvalue = try heap.newUpvalue(0);
+    upvalue.state = .{ .closed = ValueType.objVal(&captured.obj) };
+
+    closure.upvalues[0] = upvalue;
+
+    heap.markObject(&closure.obj);
+    heap.traceReferences();
+
+    try std.testing.expect(closure.obj.is_marked);
+    try std.testing.expect(function.obj.is_marked);
+    try std.testing.expect(name.obj.is_marked);
+    try std.testing.expect(constant.obj.is_marked);
+    try std.testing.expect(upvalue.obj.is_marked);
+    try std.testing.expect(captured.obj.is_marked);
+
+    try std.testing.expectEqual(@as(usize, 0), heap.gray_stack.items.len);
+}
+
+test "traceReferences drains the gray stack recursively" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+    const name = try heap.copyString("nested");
+
+    function.name = name;
+
+    heap.markObject(&function.obj);
+    heap.traceReferences();
+
+    try std.testing.expect(function.obj.is_marked);
+    try std.testing.expect(name.obj.is_marked);
+    try std.testing.expectEqual(@as(usize, 0), heap.gray_stack.items.len);
+}
+
+test "marking a null object does nothing" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    heap.markObject(null);
+
+    try std.testing.expectEqual(@as(usize, 0), heap.gray_stack.items.len);
+}
+
+test "shared references mark an object only once" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const shared = try heap.copyString("shared");
+
+    const first = try heap.newFunction();
+    const second = try heap.newFunction();
+
+    first.name = shared;
+    second.name = shared;
+
+    heap.markObject(&first.obj);
+    heap.markObject(&second.obj);
+
+    heap.traceReferences();
+
+    try std.testing.expect(shared.obj.is_marked);
+    try std.testing.expectEqual(@as(usize, 0), heap.gray_stack.items.len);
 }
