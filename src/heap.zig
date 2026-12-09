@@ -105,6 +105,14 @@ pub const Heap = struct {
         return closure;
     }
 
+    pub fn newInstance(self: *Heap, class: *ObjectType.ObjClass) !*ObjectType.ObjInstance {
+        const instance = try self.allocateObject(ObjectType.ObjInstance, .OBJ_INSTANCE);
+
+        instance.class = class;
+        instance.fields = .empty;
+        return instance;
+    }
+
     pub fn newNative(self: *Heap, native_function: ObjectType.NativeFn, arity: u8) !*ObjectType.ObjNative {
         const function = try self.allocateObject(ObjectType.ObjNative, .OBJ_NATIVE);
 
@@ -265,6 +273,17 @@ pub const Heap = struct {
 
                 self.markObject(&class.name.obj);
             },
+            .OBJ_INSTANCE => {
+                const s: *ObjectType.ObjInstance = @fieldParentPtr("obj", object);
+
+                self.markObject(&s.class.obj);
+
+                var it = s.fields.iterator();
+                while (it.next()) |entry| {
+                    self.markObject(&entry.key_ptr.*.obj);
+                    self.markValue(entry.value_ptr.*);
+                }
+            },
             .OBJ_CLOSURE => {
                 const closure: *ObjectType.ObjClosure = @fieldParentPtr("obj", object);
 
@@ -338,6 +357,14 @@ pub const Heap = struct {
                 const s: *ObjectType.ObjClass = @fieldParentPtr("obj", obj);
 
                 self.trackFree(@sizeOf(ObjectType.ObjClass));
+                self.allocator.destroy(s);
+            },
+            .OBJ_INSTANCE => {
+                const s: *ObjectType.ObjInstance = @fieldParentPtr("obj", obj);
+
+                self.trackFree(@sizeOf(ObjectType.ObjInstance));
+
+                s.fields.deinit(self.allocator);
                 self.allocator.destroy(s);
             },
             .OBJ_STRING => {
@@ -1439,4 +1466,81 @@ test "collect frees an unreachable class but preserves its name" {
     heap.collect();
 
     try std.testing.expectEqual(string_bytes, heap.bytes_allocated);
+}
+
+// Instance survives collection when rooted and marks its class.
+test "instance survives collection when rooted and marks its class" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const name = try heap.copyString("Brochie");
+    const class = try heap.newClass(name);
+    const instance = try heap.newInstance(class);
+
+    const bytes_before = heap.bytes_allocated;
+
+    // Root the instance.
+    heap.markObject(&instance.obj);
+    heap.collect();
+
+    try std.testing.expectEqual(bytes_before, heap.bytes_allocated);
+}
+
+// An unreachable instance is freed.
+test "unreachable instance is freed" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const name = try heap.copyString("Brochie");
+    const class = try heap.newClass(name);
+    _ = try heap.newInstance(class);
+
+    try std.testing.expect(heap.bytes_allocated > 0);
+
+    // No roots: everything should be collected.
+    heap.collect();
+
+    try std.testing.expectEqual(@as(usize, 0), heap.bytes_allocated);
+}
+
+// An instance keeps its field's value alive.
+test "instance with a field keeps field value alive" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const name = try heap.copyString("Brochie");
+    const class = try heap.newClass(name);
+    const instance = try heap.newInstance(class);
+
+    const key = try heap.copyString("favorite");
+    const field_value = try heap.copyString("coffee");
+
+    try instance.fields.put(
+        heap.allocator,
+        key,
+        ValueType.objVal(&field_value.obj),
+    );
+
+    const bytes_before = heap.bytes_allocated;
+
+    // Rooting the instance should retain its fields.
+    heap.markObject(&instance.obj);
+    heap.collect();
+
+    try std.testing.expectEqual(bytes_before, heap.bytes_allocated);
+}
+
+// All allocated objects are freed during deinit.
+test "bytes allocated returns to zero at deinit" {
+    var heap = Heap.init(std.testing.allocator);
+
+    const name = try heap.copyString("Brochie");
+    const class = try heap.newClass(name);
+    _ = try heap.newInstance(class);
+
+    try std.testing.expect(heap.bytes_allocated > 0);
+
+    heap.deinit();
+
+    try std.testing.expectEqual(@as(usize, 0), heap.bytes_allocated);
 }

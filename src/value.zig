@@ -128,6 +128,14 @@ pub fn asClass(value: Value) *ObjectType.ObjClass {
     return @fieldParentPtr("obj", asObj(value));
 }
 
+pub fn isInstance(value: Value) bool {
+    return isObjType(value, .OBJ_INSTANCE);
+}
+
+pub fn asInstance(value: Value) *ObjectType.ObjInstance {
+    return @fieldParentPtr("obj", asObj(value));
+}
+
 pub fn valuesEqual(a: Value, b: Value) bool {
     if (a.value_type != b.value_type) return false;
     switch (a.value_type) {
@@ -151,6 +159,7 @@ fn printObject(writer: *std.Io.Writer, value: Value) !void {
     switch (asObj(value).obj_type) {
         // prints class as <class name>, instead of `name` as the book does
         .OBJ_CLASS => try writer.print("<class {s}>", .{asClass(value).name.chars}),
+        .OBJ_INSTANCE => try writer.print("<instance {s}>", .{asInstance(value).class.name.chars}),
         .OBJ_STRING => try writer.print("{s}", .{asString(value).chars}),
         .OBJ_FUNCTION => {
             const function = asFunction(value);

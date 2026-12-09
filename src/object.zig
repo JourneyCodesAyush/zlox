@@ -7,6 +7,7 @@ pub const ObjType = enum {
     OBJ_CLASS,
     OBJ_CLOSURE,
     OBJ_FUNCTION,
+    OBJ_INSTANCE,
     OBJ_NATIVE,
     OBJ_STRING,
     OBJ_UPVALUE,
@@ -62,4 +63,10 @@ pub const ObjNative = struct {
 pub const ObjClass = struct {
     obj: Obj,
     name: *ObjString,
+};
+
+pub const ObjInstance = struct {
+    obj: Obj,
+    class: *ObjClass,
+    fields: std.AutoHashMapUnmanaged(*ObjString, Value),
 };
