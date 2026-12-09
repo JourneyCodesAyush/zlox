@@ -60,16 +60,16 @@ pub const Heap = struct {
             std.debug.print("{*} allocate {d} for {s}\n", .{ ptr, @sizeOf(T), @tagName(obj_type) });
         }
 
-        if (DEBUG_STRESS_GC or self.bytes_allocated > self.next_gc) {
-            self.should_collect = true;
-        }
-
         return ptr;
     }
 
     /// Increases the heap's tracked allocated-byte count by `bytes`.
     fn trackAlloc(self: *Heap, bytes: usize) void {
         self.bytes_allocated += bytes;
+
+        if (DEBUG_STRESS_GC or self.bytes_allocated > self.next_gc) {
+            self.should_collect = true;
+        }
     }
 
     /// Decreases the heap's tracked allocated-byte count by `bytes`.
@@ -1326,6 +1326,8 @@ test "trackAlloc triggers GC when allocation exceeds threshold" {
     heap.trackAlloc(1);
 
     try std.testing.expect(heap.should_collect);
+
+    heap.trackFree(101);
 }
 
 test "trackFree decreases allocated bytes correctly" {
