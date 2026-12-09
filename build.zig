@@ -7,6 +7,37 @@ const std = @import("std");
 // build runner to parallelize the build automatically (and the cache system to
 // know when a step doesn't need to be re-run).
 pub fn build(b: *std.Build) void {
+    const debug_trace_execution = b.option(
+        bool,
+        "debug-trace-execution",
+        "Trace bytecode execution",
+    ) orelse true;
+
+    const debug_print_code = b.option(
+        bool,
+        "debug-print-code",
+        "Print compiled bytecode",
+    ) orelse true;
+
+    const debug_stress_gc = b.option(
+        bool,
+        "debug-stress-gc",
+        "Force garbage collection on every allocation",
+    ) orelse false;
+
+    const debug_log_gc = b.option(
+        bool,
+        "debug-log-gc",
+        "Log garbage collection activity",
+    ) orelse false;
+
+    const build_options = b.addOptions();
+
+    build_options.addOption(bool, "DEBUG_TRACE_EXECUTION", debug_trace_execution);
+    build_options.addOption(bool, "DEBUG_PRINT_CODE", debug_print_code);
+    build_options.addOption(bool, "DEBUG_STRESS_GC", debug_stress_gc);
+    build_options.addOption(bool, "DEBUG_LOG_GC", debug_log_gc);
+
     // Standard target options allow the person running `zig build` to choose
     // what target to build for. Here we do not override the defaults, which
     // means any target is allowed, and the default is native. Other options
@@ -40,6 +71,8 @@ pub fn build(b: *std.Build) void {
         // which requires us to specify a target.
         .target = target,
     });
+
+    mod.addOptions("build_options", build_options);
 
     // Here we define an executable. An executable needs to have a root module
     // which needs to expose a `main` function. While we could add a main function
@@ -82,6 +115,8 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
+
+    exe.root_module.addOptions("build_options", build_options);
 
     // This declares intent for the executable to be installed into the
     // install prefix when running `zig build` (i.e. when executing the default
