@@ -1272,3 +1272,99 @@ test "collect frees an unreachable closure, its upvalue slice and upvalues" {
     try std.testing.expectEqual(@as(usize, 0), heap.bytes_allocated);
     try std.testing.expect(heap.objects == null);
 }
+
+test "copyString triggers GC when character allocation crosses threshold" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    // Object allocation alone must not exceed the threshold.
+    heap.next_gc = @sizeOf(ObjectType.ObjString);
+
+    try std.testing.expect(!heap.should_collect);
+
+    _ = try heap.copyString("hello");
+
+    // The string struct reaches the threshold, but its character
+    // allocation pushes the total beyond it.
+    try std.testing.expect(heap.bytes_allocated > heap.next_gc);
+    try std.testing.expect(heap.should_collect);
+}
+
+test "newClosure triggers GC when upvalue allocation crosses threshold" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const function = try heap.newFunction();
+
+    function.upvalue_count = 3;
+
+    // Account for everything allocated before the upvalue slice.
+    // The closure struct alone must not exceed the threshold.
+    heap.next_gc =
+        heap.bytes_allocated + @sizeOf(ObjectType.ObjClosure);
+
+    try std.testing.expect(!heap.should_collect);
+
+    _ = try heap.newClosure(function);
+
+    // The upvalue slice pushes the total beyond the threshold.
+    try std.testing.expect(heap.bytes_allocated > heap.next_gc);
+    try std.testing.expect(heap.should_collect);
+}
+
+test "trackAlloc triggers GC when allocation exceeds threshold" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    heap.next_gc = 100;
+
+    heap.trackAlloc(100);
+
+    // Equal to the threshold should not trigger collection.
+    try std.testing.expect(!heap.should_collect);
+
+    heap.trackAlloc(1);
+
+    try std.testing.expect(heap.should_collect);
+}
+
+test "trackFree decreases allocated bytes correctly" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    heap.trackAlloc(100);
+    heap.trackAlloc(50);
+
+    try std.testing.expectEqual(@as(usize, 150), heap.bytes_allocated);
+
+    heap.trackFree(50);
+
+    try std.testing.expectEqual(@as(usize, 100), heap.bytes_allocated);
+
+    heap.trackFree(100);
+
+    try std.testing.expectEqual(@as(usize, 0), heap.bytes_allocated);
+}
+
+test "trackAlloc and trackFree preserve allocation totals" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    heap.trackAlloc(128);
+    heap.trackAlloc(256);
+    heap.trackAlloc(512);
+
+    try std.testing.expectEqual(@as(usize, 896), heap.bytes_allocated);
+
+    heap.trackFree(256);
+
+    try std.testing.expectEqual(@as(usize, 640), heap.bytes_allocated);
+
+    heap.trackAlloc(128);
+
+    try std.testing.expectEqual(@as(usize, 768), heap.bytes_allocated);
+
+    heap.trackFree(768);
+
+    try std.testing.expectEqual(@as(usize, 0), heap.bytes_allocated);
+}
