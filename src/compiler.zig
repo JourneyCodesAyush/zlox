@@ -108,7 +108,7 @@ pub const Compiler = struct {
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // LEFT_BRACE
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // RIGHT_BRACE
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // COMMA
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // DOT
+        .{ .prefix = null, .infix = dot, .precedence = .PREC_CALL }, // DOT
         .{ .prefix = unary, .infix = binary, .precedence = .PREC_TERM }, // MINUS
         .{ .prefix = null, .infix = binary, .precedence = .PREC_TERM }, // PLUS
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // SEMICOLON
@@ -403,6 +403,21 @@ pub const Compiler = struct {
 
         try self.parsePrecedence(.PREC_OR);
         try self.patchJump(end_jump);
+    }
+
+    fn dot(self: *Compiler, can_assign: bool) !void {
+        try self.consume(.TOKEN_IDENTIFIER, "Expect property name after '.'.");
+
+        const name = try self.identifierConstant();
+
+        if (can_assign and try self.match(.TOKEN_EQUAL)) {
+            try self.expression();
+            try self.emitOpCode(.OP_SET_PROPERTY);
+            try self.emitByte(name);
+        } else {
+            try self.emitOpCode(.OP_GET_PROPERTY);
+            try self.emitByte(name);
+        }
     }
 
     fn expressionStatement(self: *Compiler) !void {

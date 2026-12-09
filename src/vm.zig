@@ -206,6 +206,41 @@ pub const VirtualMachine = struct {
                         .closed => |*v| v.* = self.peek(0),
                     }
                 },
+                .OP_GET_PROPERTY => {
+                    if (!ValueType.isInstance(self.peek(0))) {
+                        try self.runtimeError("Only instances have properties.", .{});
+                        return .INTERPRET_RUNTIME_ERROR;
+                    }
+
+                    const instance = ValueType.asInstance(self.peek(0));
+                    const name = readString(self.readConstant());
+
+                    const val = instance.fields.getPtr(name);
+                    if (val) |value| {
+                        _ = self.pop(); // instance
+                        self.push(value.*);
+                    } else {
+                        try self.runtimeError("Undefined property '{s}'.", .{name.chars});
+                        return .INTERPRET_RUNTIME_ERROR;
+                    }
+                },
+                .OP_SET_PROPERTY => {
+                    if (!ValueType.isInstance(self.peek(1))) {
+                        try self.runtimeError("Only instances have fields.", .{});
+                        return .INTERPRET_RUNTIME_ERROR;
+                    }
+
+                    const instance = ValueType.asInstance(self.peek(1));
+                    instance.fields.put(self.heap.allocator, readString(self.readConstant()), self.peek(0)) catch {
+                        // TODO(GC): handle this from heap
+                        // No dangling allocators here and there
+                        @panic("Error allocating memory to instance field.");
+                    };
+
+                    const value = self.pop();
+                    _ = self.pop();
+                    self.push(value);
+                },
                 .OP_EQUAL => {
                     const a = self.pop();
                     const b = self.pop();
