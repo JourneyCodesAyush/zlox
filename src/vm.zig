@@ -304,6 +304,10 @@ pub const VirtualMachine = struct {
                     self.stack_top = slots;
                     self.push(result);
                 },
+                .OP_CLASS => {
+                    const class = try self.heap.newClass(readString(self.readConstant()));
+                    self.push(ValueType.objVal(&class.obj));
+                },
             }
         }
     }

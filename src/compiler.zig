@@ -199,7 +199,9 @@ pub const Compiler = struct {
     }
 
     fn declaration(self: *Compiler) !void {
-        if (try self.match(.TOKEN_FUN)) {
+        if (try self.match(.TOKEN_CLASS)) {
+            try self.classDeclaration();
+        } else if (try self.match(.TOKEN_FUN)) {
             try self.funDeclaration();
         } else if (try self.match(.TOKEN_VAR)) {
             try self.varDeclaration();
@@ -437,6 +439,22 @@ pub const Compiler = struct {
             }
             self.scope.count -= 1;
         }
+    }
+
+    fn classDeclaration(self: *Compiler) !void {
+        try self.consume(.TOKEN_IDENTIFIER, "Expect class name.");
+
+        const name_constant = try self.identifierConstant();
+
+        try self.declareVariable();
+
+        try self.emitOpCode(.OP_CLASS);
+        try self.emitByte(name_constant);
+
+        try self.defineVariable(name_constant);
+
+        try self.consume(.TOKEN_LEFT_BRACE, "Expect '{' before class body.");
+        try self.consume(.TOKEN_RIGHT_BRACE, "Expect '}' after class body.");
     }
 
     fn varDeclaration(self: *Compiler) !void {

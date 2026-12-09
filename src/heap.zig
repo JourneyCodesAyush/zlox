@@ -120,6 +120,12 @@ pub const Heap = struct {
         return upvalue;
     }
 
+    pub fn newClass(self: *Heap, name: *ObjectType.ObjString) !*ObjectType.ObjClass {
+        const class = try self.allocateObject(ObjectType.ObjClass, .OBJ_CLASS);
+        class.name = name;
+        return class;
+    }
+
     pub fn copyString(self: *Heap, chars: []const u8) !*ObjectType.ObjString {
         const owned = try self.allocator.dupe(u8, chars);
         errdefer self.allocator.free(owned);
@@ -254,6 +260,11 @@ pub const Heap = struct {
         }
 
         switch (object.obj_type) {
+            .OBJ_CLASS => {
+                const class: *ObjectType.ObjClass = @fieldParentPtr("obj", object);
+
+                self.markObject(&class.name.obj);
+            },
             .OBJ_CLOSURE => {
                 const closure: *ObjectType.ObjClosure = @fieldParentPtr("obj", object);
 
@@ -323,6 +334,12 @@ pub const Heap = struct {
         }
 
         switch (obj.obj_type) {
+            .OBJ_CLASS => {
+                const s: *ObjectType.ObjClass = @fieldParentPtr("obj", obj);
+
+                self.trackFree(@sizeOf(ObjectType.ObjClass));
+                self.allocator.destroy(s);
+            },
             .OBJ_STRING => {
                 const s: *ObjectType.ObjString = @fieldParentPtr("obj", obj);
 
@@ -1369,4 +1386,57 @@ test "trackAlloc and trackFree preserve allocation totals" {
     heap.trackFree(768);
 
     try std.testing.expectEqual(@as(usize, 0), heap.bytes_allocated);
+}
+
+test "newClass accounts for ObjClass allocation" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const name = try heap.copyString("Brioche");
+
+    const bytes_before = heap.bytes_allocated;
+
+    _ = try heap.newClass(name);
+
+    try std.testing.expectEqual(
+        bytes_before + @sizeOf(ObjectType.ObjClass),
+        heap.bytes_allocated,
+    );
+}
+
+test "class marks its name during tracing" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const name = try heap.copyString("Brioche");
+    const class = try heap.newClass(name);
+
+    heap.markObject(&class.obj);
+    heap.traceReferences();
+
+    try std.testing.expect(class.obj.is_marked);
+    try std.testing.expect(name.obj.is_marked);
+}
+
+test "collect frees an unreachable class but preserves its name" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const name = try heap.copyString("Brioche");
+
+    const string_bytes = heap.bytes_allocated;
+
+    _ = try heap.newClass(name);
+
+    try std.testing.expectEqual(
+        string_bytes + @sizeOf(ObjectType.ObjClass),
+        heap.bytes_allocated,
+    );
+
+    // Keep the name alive independently of the class.
+    heap.markObject(&name.obj);
+
+    heap.collect();
+
+    try std.testing.expectEqual(string_bytes, heap.bytes_allocated);
 }
