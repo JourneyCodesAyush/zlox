@@ -315,6 +315,12 @@ pub const VirtualMachine = struct {
     fn callValue(self: *VirtualMachine, callee: ValueType.Value, arg_count: u8) !bool {
         if (ValueType.isObj(callee)) {
             switch (ValueType.objType(callee)) {
+                .OBJ_CLASS => {
+                    const class = ValueType.asClass(callee);
+                    const instance = try self.heap.newInstance(class);
+                    self.stack[self.stack_top - arg_count - 1] = ValueType.objVal(&instance.obj);
+                    return true;
+                },
                 // Only closures are callable: no bare `.OBJ_FUNCTION` reaches the VM
                 .OBJ_CLOSURE => {
                     return try self.call(ValueType.asClosure(callee), arg_count);
