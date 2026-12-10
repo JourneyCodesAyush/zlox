@@ -4,6 +4,7 @@ const ChunkType = @import("chunk.zig");
 const Value = @import("value.zig").Value;
 
 pub const ObjType = enum {
+    OBJ_BOUND_METHOD,
     OBJ_CLASS,
     OBJ_CLOSURE,
     OBJ_FUNCTION,
@@ -70,4 +71,10 @@ pub const ObjInstance = struct {
     obj: Obj,
     class: *ObjClass,
     fields: std.AutoHashMapUnmanaged(*ObjString, Value),
+};
+
+pub const ObjBoundMethod = struct {
+    obj: Obj,
+    receiver: Value,
+    method: *ObjClosure,
 };

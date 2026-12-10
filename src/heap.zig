@@ -135,6 +135,14 @@ pub const Heap = struct {
         return class;
     }
 
+    pub fn newBoundMethod(self: *Heap, receiver: ValueType.Value, method: *ObjectType.ObjClosure) !*ObjectType.ObjBoundMethod {
+        const bound = try self.allocateObject(ObjectType.ObjBoundMethod, .OBJ_BOUND_METHOD);
+
+        bound.receiver = receiver;
+        bound.method = method;
+        return bound;
+    }
+
     pub fn copyString(self: *Heap, chars: []const u8) !*ObjectType.ObjString {
         const owned = try self.allocator.dupe(u8, chars);
         errdefer self.allocator.free(owned);
@@ -269,6 +277,12 @@ pub const Heap = struct {
         }
 
         switch (object.obj_type) {
+            .OBJ_BOUND_METHOD => {
+                const bound: *ObjectType.ObjBoundMethod = @fieldParentPtr("obj", object);
+
+                self.markValue(bound.receiver);
+                self.markObject(&bound.method.obj);
+            },
             .OBJ_CLASS => {
                 const class: *ObjectType.ObjClass = @fieldParentPtr("obj", object);
 
@@ -360,6 +374,13 @@ pub const Heap = struct {
         }
 
         switch (obj.obj_type) {
+            .OBJ_BOUND_METHOD => {
+                const s: *ObjectType.ObjBoundMethod = @fieldParentPtr("obj", obj);
+
+                self.trackFree(@sizeOf(ObjectType.ObjBoundMethod));
+
+                self.allocator.destroy(s);
+            },
             .OBJ_CLASS => {
                 const s: *ObjectType.ObjClass = @fieldParentPtr("obj", obj);
 
@@ -1597,6 +1618,55 @@ test "class methods table is freed" {
     );
 
     // Nothing is rooted, so everything should be collected.
+    heap.collect();
+
+    try std.testing.expect(heap.objects == null);
+
+    heap.deinit();
+}
+
+test "bound method keeps receiver and closure alive" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const class_name = try heap.copyString("Brunch");
+    const class = try heap.newClass(class_name);
+    const instance = try heap.newInstance(class);
+
+    const function = try heap.newFunction();
+    const closure = try heap.newClosure(function);
+
+    const bound = try heap.newBoundMethod(
+        ValueType.objVal(&instance.obj),
+        closure,
+    );
+
+    // Root the bound method.
+    heap.markObject(&bound.obj);
+    heap.traceReferences();
+
+    try std.testing.expect(bound.obj.is_marked);
+    try std.testing.expect(instance.obj.is_marked);
+    try std.testing.expect(class.obj.is_marked);
+    try std.testing.expect(closure.obj.is_marked);
+    try std.testing.expect(function.obj.is_marked);
+}
+
+test "unrooted bound method is collected" {
+    var heap = Heap.init(std.testing.allocator);
+
+    const class_name = try heap.copyString("Brunch");
+    const class = try heap.newClass(class_name);
+    const instance = try heap.newInstance(class);
+
+    const function = try heap.newFunction();
+    const closure = try heap.newClosure(function);
+
+    _ = try heap.newBoundMethod(
+        ValueType.objVal(&instance.obj),
+        closure,
+    );
+
     heap.collect();
 
     try std.testing.expect(heap.objects == null);

@@ -136,6 +136,14 @@ pub fn asInstance(value: Value) *ObjectType.ObjInstance {
     return @fieldParentPtr("obj", asObj(value));
 }
 
+pub fn isBoundMethod(value: Value) bool {
+    return isObjType(value, .OBJ_BOUND_METHOD);
+}
+
+pub fn asBoundMethod(value: Value) *ObjectType.ObjBoundMethod {
+    return @fieldParentPtr("obj", asObj(value));
+}
+
 pub fn valuesEqual(a: Value, b: Value) bool {
     if (a.value_type != b.value_type) return false;
     switch (a.value_type) {
@@ -157,6 +165,15 @@ pub fn printValue(writer: *std.Io.Writer, value: Value) !void {
 
 fn printObject(writer: *std.Io.Writer, value: Value) !void {
     switch (asObj(value).obj_type) {
+        .OBJ_BOUND_METHOD => {
+            // duplicate code; similar to .OBJ_FUNCTION
+            const function = asBoundMethod(value).method.function;
+            if (function.name) |function_name| {
+                try writer.print("<fn {s}>", .{function_name.chars});
+            } else {
+                try writer.print("<script>", .{});
+            }
+        },
         // prints class as <class name>, instead of `name` as the book does
         .OBJ_CLASS => try writer.print("<class {s}>", .{asClass(value).name.chars}),
         .OBJ_INSTANCE => try writer.print("<instance {s}>", .{asInstance(value).class.name.chars}),
