@@ -219,8 +219,7 @@ pub const VirtualMachine = struct {
                     if (val) |value| {
                         _ = self.pop(); // instance
                         self.push(value.*);
-                    } else {
-                        try self.runtimeError("Undefined property '{s}'.", .{name.chars});
+                    } else if (!try self.bindMethod(instance.class, name)) {
                         return .INTERPRET_RUNTIME_ERROR;
                     }
                 },
@@ -357,9 +356,26 @@ pub const VirtualMachine = struct {
         _ = self.pop();
     }
 
+    fn bindMethod(self: *VirtualMachine, class: *ObjectType.ObjClass, name: *ObjectType.ObjString) !bool {
+        const method = class.methods.getPtr(name) orelse {
+            try self.runtimeError("Undefined property '{s}'.", .{name.chars});
+            return false;
+        };
+
+        const bound = try self.heap.newBoundMethod(self.peek(0), ValueType.asClosure(method.*));
+
+        _ = self.pop();
+        self.push(ValueType.objVal(&bound.obj));
+        return true;
+    }
+
     fn callValue(self: *VirtualMachine, callee: ValueType.Value, arg_count: u8) !bool {
         if (ValueType.isObj(callee)) {
             switch (ValueType.objType(callee)) {
+                .OBJ_BOUND_METHOD => {
+                    const bound = ValueType.asBoundMethod(callee);
+                    return self.call(bound.method, arg_count);
+                },
                 .OBJ_CLASS => {
                     const class = ValueType.asClass(callee);
                     const instance = try self.heap.newInstance(class);
