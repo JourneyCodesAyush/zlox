@@ -459,6 +459,8 @@ pub const Compiler = struct {
     fn classDeclaration(self: *Compiler) !void {
         try self.consume(.TOKEN_IDENTIFIER, "Expect class name.");
 
+        const class_name = self.parser.previous;
+
         const name_constant = try self.identifierConstant(self.parser.previous);
 
         try self.declareVariable();
@@ -468,8 +470,10 @@ pub const Compiler = struct {
 
         try self.defineVariable(name_constant);
 
+        try self.namedVariable(class_name, false);
         try self.consume(.TOKEN_LEFT_BRACE, "Expect '{' before class body.");
         try self.consume(.TOKEN_RIGHT_BRACE, "Expect '}' after class body.");
+        try self.emitOpCode(.OP_POP);
     }
 
     fn varDeclaration(self: *Compiler) !void {
