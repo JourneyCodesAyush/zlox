@@ -306,6 +306,13 @@ pub const VirtualMachine = struct {
                     const arg_count = self.readByte();
                     if (!try self.callValue(self.peek(arg_count), arg_count)) return .INTERPRET_RUNTIME_ERROR;
                 },
+                .OP_INVOKE => {
+                    const method = readString(self.readConstant());
+                    const arg_count = self.readByte();
+                    if (!try self.invoke(method, arg_count)) {
+                        return .INTERPRET_RUNTIME_ERROR;
+                    }
+                },
                 .OP_CLOSURE => {
                     const function = ValueType.asFunction(self.readConstant());
                     const closure = try self.heap.newClosure(function);
@@ -351,6 +358,34 @@ pub const VirtualMachine = struct {
                 },
             }
         }
+    }
+
+    fn invoke(self: *VirtualMachine, name: *ObjectType.ObjString, arg_count: u8) !bool {
+        const receiver = self.peek(arg_count);
+
+        if (!ValueType.isInstance(receiver)) {
+            try self.runtimeError("Only instances have methods.", .{});
+            return false;
+        }
+
+        const instance = ValueType.asInstance(receiver);
+
+        if (instance.fields.get(name)) |value| {
+            self.stack[self.stack_top - arg_count - 1] = value;
+            return try self.callValue(value, arg_count);
+        }
+
+        return try self.invokeFromClass(instance.class, name, arg_count);
+    }
+
+    fn invokeFromClass(self: *VirtualMachine, class: *ObjectType.ObjClass, name: *ObjectType.ObjString, arg_count: u8) !bool {
+        const method = class.methods.getPtr(name);
+        if (method) |method_to_invoke| {
+            return try self.call(ValueType.asClosure(method_to_invoke.*), arg_count);
+        }
+
+        try self.runtimeError("Undefined property '{s}'.", .{name.chars});
+        return false;
     }
 
     fn defineMethod(self: *VirtualMachine, name: *ObjectType.ObjString) !void {

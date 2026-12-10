@@ -429,6 +429,11 @@ pub const Compiler = struct {
             try self.expression();
             try self.emitOpCode(.OP_SET_PROPERTY);
             try self.emitByte(name);
+        } else if (try self.match(.TOKEN_LEFT_PAREN)) {
+            const arg_count = try self.argumentList();
+            try self.emitOpCode(.OP_INVOKE);
+            try self.emitByte(name);
+            try self.emitByte(arg_count);
         } else {
             try self.emitOpCode(.OP_GET_PROPERTY);
             try self.emitByte(name);

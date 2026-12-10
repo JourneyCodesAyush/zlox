@@ -92,6 +92,9 @@ pub const Disassembler = struct {
 
                 return offset + 2 + (2 * function.upvalue_count);
             },
+            .OP_INVOKE => {
+                return self.invokeInstruction(@tagName(instruction), chunk, offset);
+            },
         }
     }
 
@@ -128,5 +131,16 @@ pub const Disassembler = struct {
         try ValueType.printValue(self.writer, chunk.constants.items[constant]);
         try self.writer.writeAll("'\n");
         return offset + 2;
+    }
+
+    fn invokeInstruction(self: *Disassembler, name: []const u8, chunk: ChunkType.Chunk, offset: usize) !usize {
+        const constant = chunk.code.items[offset + 1];
+        const arg_count = chunk.code.items[offset + 2];
+
+        try self.writer.print("{s:<16} ({d} args) {d:0>4} '", .{ name, arg_count, constant });
+
+        try ValueType.printValue(self.writer, chunk.constants.items[constant]);
+        try self.writer.writeAll("'\n");
+        return offset + 3;
     }
 };
