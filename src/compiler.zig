@@ -408,7 +408,7 @@ pub const Compiler = struct {
     fn dot(self: *Compiler, can_assign: bool) !void {
         try self.consume(.TOKEN_IDENTIFIER, "Expect property name after '.'.");
 
-        const name = try self.identifierConstant();
+        const name = try self.identifierConstant(self.parser.previous);
 
         if (can_assign and try self.match(.TOKEN_EQUAL)) {
             try self.expression();
@@ -459,7 +459,7 @@ pub const Compiler = struct {
     fn classDeclaration(self: *Compiler) !void {
         try self.consume(.TOKEN_IDENTIFIER, "Expect class name.");
 
-        const name_constant = try self.identifierConstant();
+        const name_constant = try self.identifierConstant(self.parser.previous);
 
         try self.declareVariable();
 
@@ -541,7 +541,7 @@ pub const Compiler = struct {
             return 0;
         }
 
-        return try self.identifierConstant();
+        return try self.identifierConstant(self.parser.previous);
     }
 
     fn declareVariable(self: *Compiler) !void {
@@ -614,32 +614,32 @@ pub const Compiler = struct {
         self.scope.locals[self.scope.count - 1].depth = self.scope.depth;
     }
 
-    fn identifierConstant(self: *Compiler) !u8 {
-        const string_object = try self.heap.copyString(self.parser.previous.lexeme);
+    fn identifierConstant(self: *Compiler, name: ScannerType.Token) !u8 {
+        const string_object = try self.heap.copyString(name.lexeme);
 
         return try self.makeConstant(ValueType.objVal(&string_object.obj));
     }
 
     fn variable(self: *Compiler, can_assign: bool) !void {
-        try self.namedVariable(can_assign);
+        try self.namedVariable(self.parser.previous, can_assign);
     }
 
-    fn namedVariable(self: *Compiler, can_assign: bool) !void {
+    fn namedVariable(self: *Compiler, name: ScannerType.Token, can_assign: bool) !void {
         var arg: u8 = undefined;
 
         var get_op: ChunkType.OpCode = undefined;
         var set_op: ChunkType.OpCode = undefined;
 
-        if (try self.resolveLocal(self.scope, self.parser.previous)) |slot| {
+        if (try self.resolveLocal(self.scope, name)) |slot| {
             arg = slot;
             get_op = .OP_GET_LOCAL;
             set_op = .OP_SET_LOCAL;
-        } else if (try self.resolveUpvalue(self.scope, self.parser.previous)) |slot| {
+        } else if (try self.resolveUpvalue(self.scope, name)) |slot| {
             arg = slot;
             get_op = .OP_GET_UPVALUE;
             set_op = .OP_SET_UPVALUE;
         } else {
-            arg = try self.identifierConstant();
+            arg = try self.identifierConstant(name);
             get_op = .OP_GET_GLOBAL;
             set_op = .OP_SET_GLOBAL;
         }
