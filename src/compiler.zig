@@ -472,8 +472,25 @@ pub const Compiler = struct {
 
         try self.namedVariable(class_name, false);
         try self.consume(.TOKEN_LEFT_BRACE, "Expect '{' before class body.");
+
+        while (!self.check(.TOKEN_RIGHT_BRACE) and !self.check(.TOKEN_EOF)) {
+            try self.method();
+        }
+
         try self.consume(.TOKEN_RIGHT_BRACE, "Expect '}' after class body.");
         try self.emitOpCode(.OP_POP);
+    }
+
+    fn method(self: *Compiler) !void {
+        try self.consume(.TOKEN_IDENTIFIER, "Expect method name.");
+
+        const constant = try self.identifierConstant(self.parser.previous);
+
+        const function_type: FunctionType = .TYPE_FUNCTION;
+        try self.functionBody(function_type);
+
+        try self.emitOpCode(.OP_METHOD);
+        try self.emitByte(constant);
     }
 
     fn varDeclaration(self: *Compiler) !void {

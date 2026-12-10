@@ -343,8 +343,18 @@ pub const VirtualMachine = struct {
                     const class = try self.heap.newClass(readString(self.readConstant()));
                     self.push(ValueType.objVal(&class.obj));
                 },
+                .OP_METHOD => {
+                    try self.defineMethod(readString(self.readConstant()));
+                },
             }
         }
+    }
+
+    fn defineMethod(self: *VirtualMachine, name: *ObjectType.ObjString) !void {
+        const method = self.peek(0);
+        const class = ValueType.asClass(self.peek(1));
+        try class.methods.put(self.heap.allocator, name, method);
+        _ = self.pop();
     }
 
     fn callValue(self: *VirtualMachine, callee: ValueType.Value, arg_count: u8) !bool {
