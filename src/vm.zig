@@ -42,6 +42,7 @@ pub const VirtualMachine = struct {
     stack: [STACK_MAX]ValueType.Value = undefined,
     stack_top: usize = 0,
 
+    init_string: ?*ObjectType.ObjString = null,
     open_upvalues: ?*ObjectType.ObjUpvalue = null,
 
     pub fn init(io: std.Io, allocator: std.mem.Allocator, writer: *std.Io.Writer, stderr_writer: *std.Io.Writer) VirtualMachine {
@@ -107,6 +108,9 @@ pub const VirtualMachine = struct {
             self.heap.markObject(&self.frames[i].closure.obj);
         }
 
+        if (self.init_string) |init_string| {
+            self.heap.markObject(&init_string.obj);
+        }
         var upvalue = self.open_upvalues;
         while (upvalue) |uv| : (upvalue = uv.next) {
             self.heap.markObject(&uv.obj);
@@ -381,6 +385,15 @@ pub const VirtualMachine = struct {
                     const class = ValueType.asClass(callee);
                     const instance = try self.heap.newInstance(class);
                     self.stack[self.stack_top - arg_count - 1] = ValueType.objVal(&instance.obj);
+
+                    const initializer = class.methods.getPtr(self.init_string.?);
+                    if (initializer) |init_method| {
+                        return try self.call(ValueType.asClosure(init_method.*), arg_count);
+                    } else if (arg_count != 0) {
+                        try self.runtimeError("Expected {d} arguments but got {d}.", .{ 0, arg_count });
+                        return false;
+                    }
+
                     return true;
                 },
                 // Only closures are callable: no bare `.OBJ_FUNCTION` reaches the VM

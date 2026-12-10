@@ -124,6 +124,7 @@ pub fn main(init: std.process.Init) !void {
     defer vm.deinit();
 
     try vm.defineNative("clock", 0, natives.clock);
+    vm.init_string = try vm.heap.copyString("init");
 
     switch (user_args.len) {
         0 => try runRepl(&vm, stdout_writer, stderr_writer, stdin_reader),

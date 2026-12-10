@@ -68,6 +68,7 @@ const Scope = struct {
 /// Only 4 possible values, hence `u2`
 const FunctionType = enum(u2) {
     TYPE_FUNCTION,
+    TYPE_INITIALIZER,
     TYPE_METHOD,
     TYPE_SCRIPT,
 };
@@ -257,6 +258,9 @@ pub const Compiler = struct {
         if (try self.match(.TOKEN_SEMICOLON)) {
             try self.emitReturn();
         } else {
+            if (self.scope.function_type == .TYPE_INITIALIZER) {
+                try self.errorAt(self.parser.previous, "Can't return a value from an initializer");
+            }
             try self.expression();
             try self.consume(.TOKEN_SEMICOLON, "Expect ';' after return value.");
             try self.emitOpCode(.OP_RETURN);
@@ -502,7 +506,12 @@ pub const Compiler = struct {
 
         const constant = try self.identifierConstant(self.parser.previous);
 
-        const function_type: FunctionType = .TYPE_FUNCTION;
+        var function_type: FunctionType = .TYPE_METHOD;
+        if (self.parser.previous.lexeme.len == 4 and std.mem.eql(u8, "init", self.parser.previous
+            .lexeme))
+        {
+            function_type = .TYPE_INITIALIZER;
+        }
         try self.functionBody(function_type);
 
         try self.emitOpCode(.OP_METHOD);
@@ -1010,7 +1019,13 @@ pub const Compiler = struct {
     }
 
     fn emitReturn(self: *Compiler) !void {
-        try self.emitOpCode(.OP_NIL);
+        if (self.scope.function_type == .TYPE_INITIALIZER) {
+            try self.emitOpCode(.OP_GET_LOCAL);
+            try self.emitByte(0);
+        } else {
+            try self.emitOpCode(.OP_NIL);
+        }
+
         try self.emitOpCode(ChunkType.OpCode.OP_RETURN);
     }
 };
