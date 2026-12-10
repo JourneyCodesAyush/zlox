@@ -22,6 +22,10 @@ const Local = struct {
     is_captured: bool,
 };
 
+const ClassCompiler = struct {
+    enclosing: ?*ClassCompiler,
+};
+
 const Scope = struct {
     enclosing: ?*Scope,
     function: *ObjectType.ObjFunction,
@@ -43,10 +47,15 @@ const Scope = struct {
             .function_type = function_type,
         };
 
+        const slot_name = if (function_type != .TYPE_FUNCTION)
+            "this"
+        else
+            "";
+
         // Slot 0 holds the function being called. The empty name means
         // no identifier can ever resolve to it.
         scope.locals[0] = .{
-            .name = .{ .token_type = .TOKEN_ERROR, .lexeme = "", .line = 0 },
+            .name = .{ .token_type = .TOKEN_ERROR, .lexeme = slot_name, .line = 0 },
             .depth = 0,
             .is_captured = false,
         };
@@ -59,6 +68,7 @@ const Scope = struct {
 /// Only 4 possible values, hence `u2`
 const FunctionType = enum(u2) {
     TYPE_FUNCTION,
+    TYPE_METHOD,
     TYPE_SCRIPT,
 };
 
@@ -92,6 +102,7 @@ pub const Compiler = struct {
     writer: *std.Io.Writer,
 
     scope: *Scope = undefined,
+    current_class: ?*ClassCompiler = null,
 
     const ParseFn = *const fn (*Compiler, bool) anyerror!void;
 
@@ -143,7 +154,7 @@ pub const Compiler = struct {
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // PRINT
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // RETURN
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // SUPER
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // THIS
+        .{ .prefix = this, .infix = null, .precedence = .PREC_NONE }, // THIS
         .{ .prefix = literal, .infix = null, .precedence = .PREC_NONE }, // TRUE
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // VAR
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // WHILE
@@ -470,6 +481,9 @@ pub const Compiler = struct {
 
         try self.defineVariable(name_constant);
 
+        var class_compiler: ClassCompiler = .{ .enclosing = self.current_class };
+        self.current_class = &class_compiler;
+
         try self.namedVariable(class_name, false);
         try self.consume(.TOKEN_LEFT_BRACE, "Expect '{' before class body.");
 
@@ -479,6 +493,8 @@ pub const Compiler = struct {
 
         try self.consume(.TOKEN_RIGHT_BRACE, "Expect '}' after class body.");
         try self.emitOpCode(.OP_POP);
+
+        self.current_class = self.current_class.?.enclosing;
     }
 
     fn method(self: *Compiler) !void {
@@ -491,6 +507,14 @@ pub const Compiler = struct {
 
         try self.emitOpCode(.OP_METHOD);
         try self.emitByte(constant);
+    }
+
+    fn this(self: *Compiler, _: bool) !void {
+        if (self.current_class == null) {
+            try self.errorAt(self.parser.previous, "Can't use 'this' outside of a class.");
+            return;
+        }
+        try self.variable(false);
     }
 
     fn varDeclaration(self: *Compiler) !void {

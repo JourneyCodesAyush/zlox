@@ -374,6 +374,7 @@ pub const VirtualMachine = struct {
             switch (ValueType.objType(callee)) {
                 .OBJ_BOUND_METHOD => {
                     const bound = ValueType.asBoundMethod(callee);
+                    self.stack[self.stack_top - arg_count - 1] = bound.receiver;
                     return self.call(bound.method, arg_count);
                 },
                 .OBJ_CLASS => {
