@@ -131,6 +131,7 @@ pub const Heap = struct {
     pub fn newClass(self: *Heap, name: *ObjectType.ObjString) !*ObjectType.ObjClass {
         const class = try self.allocateObject(ObjectType.ObjClass, .OBJ_CLASS);
         class.name = name;
+        class.methods = .empty;
         return class;
     }
 
@@ -272,6 +273,12 @@ pub const Heap = struct {
                 const class: *ObjectType.ObjClass = @fieldParentPtr("obj", object);
 
                 self.markObject(&class.name.obj);
+
+                var it = class.methods.iterator();
+                while (it.next()) |entry| {
+                    self.markObject(&entry.key_ptr.*.obj);
+                    self.markValue(entry.value_ptr.*);
+                }
             },
             .OBJ_INSTANCE => {
                 const s: *ObjectType.ObjInstance = @fieldParentPtr("obj", object);
@@ -357,6 +364,7 @@ pub const Heap = struct {
                 const s: *ObjectType.ObjClass = @fieldParentPtr("obj", obj);
 
                 self.trackFree(@sizeOf(ObjectType.ObjClass));
+                s.methods.deinit(self.allocator);
                 self.allocator.destroy(s);
             },
             .OBJ_INSTANCE => {
@@ -1543,4 +1551,55 @@ test "bytes allocated returns to zero at deinit" {
     heap.deinit();
 
     try std.testing.expectEqual(@as(usize, 0), heap.bytes_allocated);
+}
+
+test "class methods are marked during garbage collection" {
+    var heap = Heap.init(std.testing.allocator);
+    defer heap.deinit();
+
+    const class_name = try heap.copyString("Brunch");
+    const class = try heap.newClass(class_name);
+
+    const method_name = try heap.copyString("eggs");
+    const function = try heap.newFunction();
+    const closure = try heap.newClosure(function);
+
+    try class.methods.put(
+        heap.allocator,
+        method_name,
+        ValueType.objVal(&closure.obj),
+    );
+
+    // Root the class.
+    heap.markObject(&class.obj);
+    heap.traceReferences();
+
+    try std.testing.expect(class.obj.is_marked);
+    try std.testing.expect(method_name.obj.is_marked);
+    try std.testing.expect(closure.obj.is_marked);
+    try std.testing.expect(function.obj.is_marked);
+}
+
+test "class methods table is freed" {
+    var heap = Heap.init(std.testing.allocator);
+
+    const class_name = try heap.copyString("Brunch");
+    const class = try heap.newClass(class_name);
+
+    const method_name = try heap.copyString("eggs");
+    const function = try heap.newFunction();
+    const closure = try heap.newClosure(function);
+
+    try class.methods.put(
+        heap.allocator,
+        method_name,
+        ValueType.objVal(&closure.obj),
+    );
+
+    // Nothing is rooted, so everything should be collected.
+    heap.collect();
+
+    try std.testing.expect(heap.objects == null);
+
+    heap.deinit();
 }

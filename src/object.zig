@@ -63,6 +63,7 @@ pub const ObjNative = struct {
 pub const ObjClass = struct {
     obj: Obj,
     name: *ObjString,
+    methods: std.AutoHashMapUnmanaged(*ObjString, Value),
 };
 
 pub const ObjInstance = struct {
