@@ -321,6 +321,14 @@ pub const VirtualMachine = struct {
                         return .INTERPRET_RUNTIME_ERROR;
                     }
                 },
+                .OP_SUPER_INVOKE => {
+                    const method = readString(self.readConstant());
+                    const arg_count = self.readByte();
+                    const superclass = ValueType.asClass(self.pop());
+                    if (!try self.invokeFromClass(superclass, method, arg_count)) {
+                        return .INTERPRET_RUNTIME_ERROR;
+                    }
+                },
                 .OP_CLOSURE => {
                     const function = ValueType.asFunction(self.readConstant());
                     const closure = try self.heap.newClosure(function);

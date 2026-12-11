@@ -551,9 +551,17 @@ pub const Compiler = struct {
         const name = try self.identifierConstant(self.parser.previous);
 
         try self.namedVariable(syntheticToken("this"), false);
+        if (try self.match(.TOKEN_LEFT_PAREN)) {
+            const arg_count = try self.argumentList();
+            try self.namedVariable(syntheticToken("super"), false);
+            try self.emitOpCode(.OP_SUPER_INVOKE);
+            try self.emitByte(name);
+            try self.emitByte(arg_count);
+        } else {
             try self.namedVariable(syntheticToken("super"), false);
             try self.emitOpCode(.OP_GET_SUPER);
             try self.emitByte(name);
+        }
     }
 
     fn method(self: *Compiler) !void {

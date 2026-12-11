@@ -92,7 +92,7 @@ pub const Disassembler = struct {
 
                 return offset + 2 + (2 * function.upvalue_count);
             },
-            .OP_INVOKE => {
+            .OP_INVOKE, .OP_SUPER_INVOKE => {
                 return self.invokeInstruction(@tagName(instruction), chunk, offset);
             },
         }
