@@ -353,6 +353,16 @@ pub const VirtualMachine = struct {
                     const class = try self.heap.newClass(readString(self.readConstant()));
                     self.push(ValueType.objVal(&class.obj));
                 },
+                .OP_INHERIT => {
+                    const superclass = self.peek(1);
+                    if (!ValueType.isClass(superclass)) {
+                        try self.runtimeError("Superclass must be a class.", .{});
+                        return .INTERPRET_RUNTIME_ERROR;
+                    }
+                    const subclass = ValueType.asClass(self.peek(0));
+                    subclass.methods = try ValueType.asClass(superclass).methods.clone(self.heap.allocator);
+                    _ = self.pop();
+                },
                 .OP_METHOD => {
                     try self.defineMethod(readString(self.readConstant()));
                 },

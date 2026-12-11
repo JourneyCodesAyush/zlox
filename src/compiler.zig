@@ -24,6 +24,7 @@ const Local = struct {
 
 const ClassCompiler = struct {
     enclosing: ?*ClassCompiler,
+    has_super_class: bool,
 };
 
 const Scope = struct {
@@ -490,8 +491,25 @@ pub const Compiler = struct {
 
         try self.defineVariable(name_constant);
 
-        var class_compiler: ClassCompiler = .{ .enclosing = self.current_class };
+        var class_compiler: ClassCompiler = .{ .enclosing = self.current_class, .has_super_class = false };
         self.current_class = &class_compiler;
+
+        if (try self.match(.TOKEN_LESS)) {
+            try self.consume(.TOKEN_IDENTIFIER, "Expect superclass name.");
+            try self.variable(false);
+
+            if (identifiersEqual(class_name, self.parser.previous)) {
+                try self.errorAt(self.parser.previous, "A class can't inherit from itself.");
+            }
+
+            self.beginScope();
+            try self.addLocal(syntheticToken("super"));
+            try self.defineVariable(0);
+
+            try self.namedVariable(class_name, false);
+            try self.emitOpCode(.OP_INHERIT);
+            self.current_class.?.has_super_class = true;
+        }
 
         try self.namedVariable(class_name, false);
         try self.consume(.TOKEN_LEFT_BRACE, "Expect '{' before class body.");
@@ -503,7 +521,20 @@ pub const Compiler = struct {
         try self.consume(.TOKEN_RIGHT_BRACE, "Expect '}' after class body.");
         try self.emitOpCode(.OP_POP);
 
+        if (self.current_class.?.has_super_class) {
+            try self.endScope();
+        }
+
         self.current_class = self.current_class.?.enclosing;
+    }
+
+    fn syntheticToken(comptime text: []const u8) ScannerType.Token {
+        const token: ScannerType.Token = .{
+            .token_type = .TOKEN_IDENTIFIER,
+            .lexeme = text,
+            .line = 0,
+        };
+        return token;
     }
 
     fn method(self: *Compiler) !void {
