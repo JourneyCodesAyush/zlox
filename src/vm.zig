@@ -244,6 +244,14 @@ pub const VirtualMachine = struct {
                     _ = self.pop();
                     self.push(value);
                 },
+                .OP_GET_SUPER => {
+                    const name = readString(self.readConstant());
+                    const superclass = ValueType.asClass(self.pop());
+
+                    if (!try self.bindMethod(superclass, name)) {
+                        return .INTERPRET_RUNTIME_ERROR;
+                    }
+                },
                 .OP_EQUAL => {
                     const a = self.pop();
                     const b = self.pop();

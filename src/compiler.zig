@@ -155,7 +155,7 @@ pub const Compiler = struct {
         .{ .prefix = null, .infix = logicalOr, .precedence = .PREC_OR }, // OR
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // PRINT
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // RETURN
-        .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // SUPER
+        .{ .prefix = super, .infix = null, .precedence = .PREC_NONE }, // SUPER
         .{ .prefix = this, .infix = null, .precedence = .PREC_NONE }, // THIS
         .{ .prefix = literal, .infix = null, .precedence = .PREC_NONE }, // TRUE
         .{ .prefix = null, .infix = null, .precedence = .PREC_NONE }, // VAR
@@ -535,6 +535,25 @@ pub const Compiler = struct {
             .line = 0,
         };
         return token;
+    }
+
+    fn super(self: *Compiler, _: bool) !void {
+        if (self.current_class) |class| {
+            if (!class.has_super_class) {
+                try self.errorAt(self.parser.previous, "Can't use 'super' in a class with no superclass.");
+            }
+        } else {
+            try self.errorAt(self.parser.previous, "Can't use 'super' outside of a class.");
+        }
+
+        try self.consume(.TOKEN_DOT, "Expect '.' after 'super'.");
+        try self.consume(.TOKEN_IDENTIFIER, "Expect superclass method name.");
+        const name = try self.identifierConstant(self.parser.previous);
+
+        try self.namedVariable(syntheticToken("this"), false);
+            try self.namedVariable(syntheticToken("super"), false);
+            try self.emitOpCode(.OP_GET_SUPER);
+            try self.emitByte(name);
     }
 
     fn method(self: *Compiler) !void {
