@@ -9,6 +9,8 @@ const ValueType = @import("value.zig");
 
 const HeapType = @import("heap.zig");
 
+const CompileError = @import("errors.zig").CompilerError;
+
 const DEBUG_PRINT_CODE = @import("common.zig").DEBUG_PRINT_CODE;
 
 const Upvalue = struct {
@@ -106,7 +108,7 @@ pub const Compiler = struct {
     scope: *Scope = undefined,
     current_class: ?*ClassCompiler = null,
 
-    const ParseFn = *const fn (*Compiler, bool) anyerror!void;
+    const ParseFn = *const fn (*Compiler, bool) CompileError!void;
 
     const ParseRule = struct {
         prefix: ?ParseFn,
@@ -191,7 +193,7 @@ pub const Compiler = struct {
         };
     }
 
-    pub fn compile(self: *Compiler) !?*ObjectType.ObjFunction {
+    pub fn compile(self: *Compiler) CompileError!?*ObjectType.ObjFunction {
         var script = Scope.init(null, try self.heap.newFunction(), .TYPE_SCRIPT);
         self.scope = &script;
 
@@ -268,10 +270,7 @@ pub const Compiler = struct {
         }
     }
 
-    /// Work-around `anyerror` to break dependency loop
-    ///
-    /// TODO: replace with an exhaustive error-set
-    fn whileStatement(self: *Compiler) anyerror!void {
+    fn whileStatement(self: *Compiler) CompileError!void {
         const loop_start = self.currentChunk().code.items.len;
 
         try self.consume(.TOKEN_LEFT_PAREN, "Expect '(' after 'while'.");
@@ -288,10 +287,7 @@ pub const Compiler = struct {
         try self.emitOpCode(.OP_POP);
     }
 
-    /// Work-around `anyerror` to break dependency loop
-    ///
-    /// TODO: replace with an exhaustive error-set
-    fn forStatement(self: *Compiler) anyerror!void {
+    fn forStatement(self: *Compiler) CompileError!void {
         // syntatic-sugar over `while` loops
         // for(var i = 0;i < 5;i+=1)
         // same as
@@ -352,7 +348,7 @@ pub const Compiler = struct {
         try self.endScope();
     }
 
-    fn ifStatement(self: *Compiler) anyerror!void {
+    fn ifStatement(self: *Compiler) CompileError!void {
         try self.consume(.TOKEN_LEFT_PAREN, "Expect '(' after 'if'.");
         try self.expression();
         try self.consume(.TOKEN_RIGHT_PAREN, "Expect ')' after condition.");
@@ -451,10 +447,7 @@ pub const Compiler = struct {
         self.scope.depth += 1;
     }
 
-    /// Work-around `anyerror` to break dependency loop
-    ///
-    /// TODO: replace with an exhaustive error-set
-    fn block(self: *Compiler) anyerror!void {
+    fn block(self: *Compiler) CompileError!void {
         while (!self.check(.TOKEN_RIGHT_BRACE) and !self.check(.TOKEN_EOF)) {
             try self.declaration();
         }
@@ -937,8 +930,11 @@ pub const Compiler = struct {
         try self.emitConstant(ValueType.objVal(&objectString.obj));
     }
 
-    fn number(self: *Compiler, _: bool) !void {
-        const value = try std.fmt.parseFloat(f64, self.parser.previous.lexeme);
+    fn number(self: *Compiler, _: bool) CompileError!void {
+        const value = std.fmt.parseFloat(f64, self.parser.previous.lexeme) catch {
+            try self.errorAt(self.parser.previous, "Invalid character.");
+            return;
+        };
         try self.emitConstant(ValueType.numberVal(value));
     }
 
@@ -967,7 +963,7 @@ pub const Compiler = struct {
         try self.errorAt(self.parser.current, message);
     }
 
-    fn errorAt(self: *Compiler, token: ScannerType.Token, message: []const u8) !void {
+    fn errorAt(self: *Compiler, token: ScannerType.Token, message: []const u8) CompileError!void {
         if (self.parser.panic_mode) return;
 
         self.parser.panic_mode = true;
