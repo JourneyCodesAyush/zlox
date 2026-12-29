@@ -8,7 +8,7 @@ Items are ordered by priority within each section. Sections are ordered so that 
 
 The official Lox test suite depends on these.
 
-- [ ] Exit with 65 for compile errors and 70 for runtime errors, instead of returning errors out of `main`
+- [x] Exit with 65 for compile errors and 70 for runtime errors, instead of returning errors out of `main`
 - [ ] Send compile and runtime errors to stderr, and flush stdout and stderr before printing them
 - [ ] Match the book's error message wording (for example "Unexpected character." instead of "Unexpected token.")
 - [ ] Match the stack trace format expected by `test.py`
@@ -40,7 +40,7 @@ Several items collapse into one change.
 
 ## 4. Errors
 
-- [ ] Replace `anyerror` with a named `CompileError` set (`block`, `whileStatement`, `forStatement` and `ifStatement` currently use `anyerror` to break an inferred-error-set cycle)
+- [x] Replace `anyerror` with a named `CompileError` set (`block`, `whileStatement`, `forStatement` and `ifStatement` currently use `anyerror` to break an inferred-error-set cycle)
 - [ ] `binaryOp` returns `!void` and signals `error.RuntimeError`, handled in one place
 - [ ] Define a native error set, and a context struct if natives need the heap
 - [ ] Share the arity-mismatch error between `call()` and the native branch
