@@ -262,7 +262,7 @@ pub const Compiler = struct {
             try self.emitReturn();
         } else {
             if (self.scope.function_type == .TYPE_INITIALIZER) {
-                try self.errorAt(self.parser.previous, "Can't return a value from an initializer");
+                try self.errorAt(self.parser.previous, "Can't return a value from an initializer.");
             }
             try self.expression();
             try self.consume(.TOKEN_SEMICOLON, "Expect ';' after return value.");
