@@ -164,7 +164,7 @@ pub const VirtualMachine = struct {
                     const name = readString(self.readConstant());
 
                     const value = (self.heap.getGlobal(name)) orelse {
-                        try self.runtimeError("Undefined variable '{s}'", .{name.chars});
+                        try self.runtimeError("Undefined variable '{s}'.", .{name.chars});
                         return InterpretError.RuntimeError;
                     };
 
