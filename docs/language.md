@@ -244,8 +244,6 @@ Messages you may see:
 
 ## Differences from the book
 
-- A class prints as `<class Name>`, where the book prints `Name`.
-- An instance prints as `<instance Name>`, where the book prints `Name instance`.
 - Functions and bound methods print as `<fn name>`, and the top-level script prints as `<script>`.
 - Method calls compile to a direct invoke instruction that skips creating a bound method. This changes performance only, not behavior.
 - NaN boxing is not used. Values are a tagged struct.

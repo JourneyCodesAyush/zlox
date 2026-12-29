@@ -10,11 +10,11 @@ The official Lox test suite depends on these.
 
 - [x] Exit with 65 for compile errors and 70 for runtime errors, instead of returning errors out of `main`
 - [ ] Send compile and runtime errors to stderr, and flush stdout and stderr before printing them
-- [ ] Match the book's error message wording (for example "Unexpected character." instead of "Unexpected token.")
-- [ ] Match the stack trace format expected by `test.py`
-- [ ] Run the whole suite and sort failures into wording, real bugs, and tests that do not apply
-- [ ] Run the whole suite once with `DEBUG_STRESS_GC` enabled and the other flags off
-- [ ] Decide what to do with `test/limit` (stack overflow, too many constants and locals)
+- [x] Match the book's error message wording (for example "Unexpected character." instead of "Unexpected token.")
+- [x] Match the stack trace format expected by `test.py`
+- [x] Run the whole suite and sort failures into wording, real bugs, and tests that do not apply
+- [x] Run the whole suite once with `DEBUG_STRESS_GC` enabled and the other flags off
+- [x] `test/limit` (stack overflow, too many constants and locals): all 6 tests pass and none are skipped, so they stay in the suite
 
 ## 2. Known bugs and small fixes
 

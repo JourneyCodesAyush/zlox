@@ -339,8 +339,6 @@ Since Zig's standard library hash maps are used instead of the book's hand-writt
 
 Other implementation and output differences include:
 
-- Classes print as `<class Name>`.
-- Instances print as `<instance Name>`.
 - Runtime errors include stack traces with line numbers.
 
 ---
