@@ -46,7 +46,7 @@ pub const Heap = struct {
         std.debug.assert(self.bytes_allocated == 0);
     }
 
-    fn allocateObject(self: *Heap, comptime T: type, obj_type: ObjectType.ObjType) !*T {
+    fn allocateObject(self: *Heap, comptime T: type, obj_type: ObjectType.ObjType) error{OutOfMemory}!*T {
         comptime {
             if (!@hasField(T, "obj")) @compileError(@typeName(T) ++ " needs an `obj: Obj` field");
         }
