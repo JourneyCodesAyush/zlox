@@ -921,7 +921,7 @@ pub const Compiler = struct {
         }
 
         if (can_assign and try self.match(.TOKEN_EQUAL)) {
-            try self.errorAt(self.parser.current, "Invalid assignment target.");
+            try self.errorAt(self.parser.previous, "Invalid assignment target.");
         }
     }
 
@@ -1066,7 +1066,7 @@ pub const Compiler = struct {
     fn makeConstant(self: *Compiler, value: ValueType.Value) !u8 {
         const constant = try self.currentChunk().addConstant(self.allocator, value);
         if (constant > std.math.maxInt(u8)) {
-            try self.errorAtCurrent("Too many constants in one chunk.");
+            try self.errorAt(self.parser.previous, "Too many constants in one chunk.");
             return 0;
         }
         return @intCast(constant);
