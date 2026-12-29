@@ -2,6 +2,8 @@ const std = @import("std");
 const Io = std.Io;
 const VMType = @import("vm.zig");
 
+const InterpretError = @import("errors.zig").InterpretError;
+
 const natives = @import("natives.zig");
 
 /// Loads Lox source code from a file
@@ -41,13 +43,7 @@ fn runFile(
     const source = try runFromFile(io, allocator, filename);
     defer allocator.free(source);
 
-    const result = try vm.interpret(source);
-
-    switch (result) {
-        .INTERPRET_OK => {},
-        .INTERPRET_COMPILE_ERROR => return error.CompileError,
-        .INTERPRET_RUNTIME_ERROR => return error.RuntimeError,
-    }
+    try vm.interpret(source);
 }
 
 /// Starts an interactive REPL for executing Lox source code.
@@ -71,12 +67,10 @@ fn runRepl(vm: *VMType.VirtualMachine, writer: *Io.Writer, stderr_writer: *Io.Wr
 
         if (trimmed.len == 0) continue;
 
-        const result = try vm.interpret(trimmed);
-        switch (result) {
-            .INTERPRET_OK => {},
-            .INTERPRET_COMPILE_ERROR => {},
-            .INTERPRET_RUNTIME_ERROR => {},
-        }
+        vm.interpret(trimmed) catch |err| switch (err) {
+            error.CompileError, error.RuntimeError => {},
+            else => return err,
+        };
     }
 }
 

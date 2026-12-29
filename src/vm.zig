@@ -8,6 +8,8 @@ const ObjectType = @import("object.zig");
 
 const HeapType = @import("heap.zig");
 
+const InterpretError = @import("errors.zig").InterpretError;
+
 const DEBUG_TRACE_EXECUTION = @import("common.zig").DEBUG_TRACE_EXECUTION;
 
 const FRAMES_MAX = 64;
@@ -21,12 +23,6 @@ const CallFrame = struct {
 
     /// stack index of this frame's slot 0
     slots: usize,
-};
-
-pub const InterpretResult = enum {
-    INTERPRET_OK,
-    INTERPRET_COMPILE_ERROR,
-    INTERPRET_RUNTIME_ERROR,
 };
 
 pub const VirtualMachine = struct {
@@ -59,7 +55,7 @@ pub const VirtualMachine = struct {
         self.heap.deinit();
     }
 
-    pub fn interpret(self: *VirtualMachine, source: []const u8) !InterpretResult {
+    pub fn interpret(self: *VirtualMachine, source: []const u8) InterpretError!void {
         const scanner = ScannerType.Scanner.init(source);
 
         var compiler = CompilerType.Compiler.init(
@@ -69,7 +65,7 @@ pub const VirtualMachine = struct {
             &self.heap,
         );
 
-        const function = try compiler.compile() orelse return .INTERPRET_COMPILE_ERROR;
+        const function = try compiler.compile() orelse return InterpretError.CompileError;
 
         self.resetStack();
 
@@ -80,11 +76,9 @@ pub const VirtualMachine = struct {
         _ = self.pop();
         self.push(ValueType.objVal(&closure.obj));
         if (!try self.call(closure, 0))
-            return .INTERPRET_RUNTIME_ERROR;
+            return InterpretError.RuntimeError;
 
-        const result = try self.run();
-
-        return result;
+        try self.run();
     }
 
     pub fn defineNative(self: *VirtualMachine, name: []const u8, arity: u8, function: ObjectType.NativeFn) !void {
@@ -117,7 +111,7 @@ pub const VirtualMachine = struct {
         }
     }
 
-    fn run(self: *VirtualMachine) !InterpretResult {
+    fn run(self: *VirtualMachine) InterpretError!void {
         while (true) {
             if (self.heap.should_collect) {
                 self.collectGarbage();
@@ -171,7 +165,7 @@ pub const VirtualMachine = struct {
 
                     const value = (self.heap.getGlobal(name)) orelse {
                         try self.runtimeError("Undefined variable '{s}'", .{name.chars});
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     };
 
                     self.push(value);
@@ -185,7 +179,7 @@ pub const VirtualMachine = struct {
                     const name = readString(self.readConstant());
                     if (!try self.heap.setGlobal(name, self.peek(0))) {
                         try self.runtimeError("Undefined variable '{s}'.", .{name.chars});
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     }
                 },
                 .OP_GET_UPVALUE => {
@@ -213,7 +207,7 @@ pub const VirtualMachine = struct {
                 .OP_GET_PROPERTY => {
                     if (!ValueType.isInstance(self.peek(0))) {
                         try self.runtimeError("Only instances have properties.", .{});
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     }
 
                     const instance = ValueType.asInstance(self.peek(0));
@@ -224,13 +218,13 @@ pub const VirtualMachine = struct {
                         _ = self.pop(); // instance
                         self.push(value.*);
                     } else if (!try self.bindMethod(instance.class, name)) {
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     }
                 },
                 .OP_SET_PROPERTY => {
                     if (!ValueType.isInstance(self.peek(1))) {
                         try self.runtimeError("Only instances have fields.", .{});
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     }
 
                     const instance = ValueType.asInstance(self.peek(1));
@@ -249,7 +243,7 @@ pub const VirtualMachine = struct {
                     const superclass = ValueType.asClass(self.pop());
 
                     if (!try self.bindMethod(superclass, name)) {
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     }
                 },
                 .OP_EQUAL => {
@@ -258,29 +252,29 @@ pub const VirtualMachine = struct {
                     self.push(ValueType.boolVal(ValueType.valuesEqual(a, b)));
                 },
                 .OP_GREATER => {
-                    _ = try self.binaryOp(.greater);
+                    try self.binaryOp(.greater);
                 },
                 .OP_LESS => {
-                    _ = try self.binaryOp(.less);
+                    try self.binaryOp(.less);
                 },
                 .OP_ADD => {
                     if (ValueType.isString(self.peek(0)) and ValueType.isString(self.peek(1))) {
                         try self.concatenate();
                     } else if (ValueType.isNumber(self.peek(0)) and ValueType.isNumber(self.peek(1))) {
-                        _ = try self.binaryOp(.add);
+                        try self.binaryOp(.add);
                     } else {
                         try self.runtimeError("Operands must be two numbers or two strings.", .{});
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     }
                 },
                 .OP_SUBTRACT => {
-                    _ = try self.binaryOp(.subtract);
+                    try self.binaryOp(.subtract);
                 },
                 .OP_MULTIPLY => {
-                    _ = try self.binaryOp(.multiply);
+                    try self.binaryOp(.multiply);
                 },
                 .OP_DIVIDE => {
-                    _ = try self.binaryOp(.divide);
+                    try self.binaryOp(.divide);
                 },
                 .OP_NOT => {
                     self.push(ValueType.boolVal(isFalsey(self.pop())));
@@ -288,7 +282,7 @@ pub const VirtualMachine = struct {
                 .OP_NEGATE => {
                     if (!ValueType.isNumber(self.peek(0))) {
                         try self.runtimeError("Operand must be a number.", .{});
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     }
                     self.push(ValueType.numberVal(-ValueType.asNumber(self.pop())));
                 },
@@ -312,13 +306,13 @@ pub const VirtualMachine = struct {
                 },
                 .OP_CALL => {
                     const arg_count = self.readByte();
-                    if (!try self.callValue(self.peek(arg_count), arg_count)) return .INTERPRET_RUNTIME_ERROR;
+                    if (!try self.callValue(self.peek(arg_count), arg_count)) return InterpretError.RuntimeError;
                 },
                 .OP_INVOKE => {
                     const method = readString(self.readConstant());
                     const arg_count = self.readByte();
                     if (!try self.invoke(method, arg_count)) {
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     }
                 },
                 .OP_SUPER_INVOKE => {
@@ -326,7 +320,7 @@ pub const VirtualMachine = struct {
                     const arg_count = self.readByte();
                     const superclass = ValueType.asClass(self.pop());
                     if (!try self.invokeFromClass(superclass, method, arg_count)) {
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     }
                 },
                 .OP_CLOSURE => {
@@ -360,7 +354,7 @@ pub const VirtualMachine = struct {
 
                     if (self.frame_count == 0) {
                         _ = self.pop();
-                        return .INTERPRET_OK;
+                        return;
                     }
                     self.stack_top = slots;
                     self.push(result);
@@ -373,7 +367,7 @@ pub const VirtualMachine = struct {
                     const superclass = self.peek(1);
                     if (!ValueType.isClass(superclass)) {
                         try self.runtimeError("Superclass must be a class.", .{});
-                        return .INTERPRET_RUNTIME_ERROR;
+                        return InterpretError.RuntimeError;
                     }
                     const subclass = ValueType.asClass(self.peek(0));
                     subclass.methods = try ValueType.asClass(superclass).methods.clone(self.heap.allocator);
@@ -649,10 +643,10 @@ pub const VirtualMachine = struct {
         return self.stack[self.stack_top];
     }
 
-    fn binaryOp(self: *VirtualMachine, comptime op: enum { add, subtract, multiply, divide, greater, less }) !InterpretResult {
+    fn binaryOp(self: *VirtualMachine, comptime op: enum { add, subtract, multiply, divide, greater, less }) InterpretError!void {
         if (!ValueType.isNumber(self.peek(0)) or !ValueType.isNumber(self.peek(1))) {
             try self.runtimeError("Operands must be numbers.", .{});
-            return .INTERPRET_RUNTIME_ERROR;
+            return InterpretError.RuntimeError;
         }
 
         const b = ValueType.asNumber(self.pop());
@@ -666,6 +660,5 @@ pub const VirtualMachine = struct {
             .greater => ValueType.boolVal(a > b),
             .less => ValueType.boolVal(a < b),
         });
-        return .INTERPRET_OK;
     }
 };
