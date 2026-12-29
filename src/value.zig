@@ -174,9 +174,8 @@ fn printObject(writer: *std.Io.Writer, value: Value) !void {
                 try writer.print("<script>", .{});
             }
         },
-        // prints class as <class name>, instead of `name` as the book does
-        .OBJ_CLASS => try writer.print("<class {s}>", .{asClass(value).name.chars}),
-        .OBJ_INSTANCE => try writer.print("<instance {s}>", .{asInstance(value).class.name.chars}),
+        .OBJ_CLASS => try writer.print("{s}", .{asClass(value).name.chars}),
+        .OBJ_INSTANCE => try writer.print("{s} instance", .{asInstance(value).class.name.chars}),
         .OBJ_STRING => try writer.print("{s}", .{asString(value).chars}),
         .OBJ_FUNCTION => {
             const function = asFunction(value);
