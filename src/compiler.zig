@@ -955,7 +955,7 @@ pub const Compiler = struct {
             if (self.parser.current.token_type != .TOKEN_ERROR) {
                 break;
             }
-            try self.errorAtCurrent("Unexpected token.");
+            try self.errorAtCurrent(self.parser.current.lexeme);
         }
     }
 
