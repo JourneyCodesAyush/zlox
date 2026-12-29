@@ -6,6 +6,21 @@ const InterpretError = @import("errors.zig").InterpretError;
 
 const natives = @import("natives.zig");
 
+const exit_usage: u8 = 64;
+const exit_compile_error: u8 = 65;
+const exit_runtime_error: u8 = 70;
+const exit_out_of_memory: u8 = 71;
+const exit_io_error: u8 = 74;
+
+fn exitCodeFor(err: InterpretError) u8 {
+    return switch (err) {
+        error.CompileError => exit_compile_error,
+        error.RuntimeError => exit_runtime_error,
+        error.OutOfMemory => exit_out_of_memory,
+        error.WriteFailed => exit_io_error,
+    };
+}
+
 /// Loads Lox source code from a file
 fn runFromFile(
     io: Io,
@@ -38,12 +53,22 @@ fn runFile(
     vm: *VMType.VirtualMachine,
     io: Io,
     allocator: std.mem.Allocator,
+    stderr_writer: *Io.Writer,
     filename: []const u8,
-) !void {
-    const source = try runFromFile(io, allocator, filename);
+) u8 {
+    const source = runFromFile(io, allocator, filename) catch |err| {
+        stderr_writer.print("Could not read \"{s}\": {s}\n", .{ filename, @errorName(err) }) catch {};
+        return exit_io_error;
+    };
     defer allocator.free(source);
 
-    try vm.interpret(source);
+    vm.interpret(source) catch |err| {
+        if (err == error.OutOfMemory) {
+            stderr_writer.writeAll("zlox: out of memory\n") catch {};
+        }
+        return exitCodeFor(err);
+    };
+    return 0;
 }
 
 /// Starts an interactive REPL for executing Lox source code.
@@ -74,8 +99,7 @@ fn runRepl(vm: *VMType.VirtualMachine, writer: *Io.Writer, stderr_writer: *Io.Wr
     }
 }
 
-pub fn main(init: std.process.Init) !void {
-
+pub fn main(init: std.process.Init) !u8 {
     // This is appropriate for anything that lives as long as the process.
     const arena: std.mem.Allocator = init.arena.allocator();
 
@@ -121,18 +145,16 @@ pub fn main(init: std.process.Init) !void {
     vm.init_string = try vm.heap.copyString("init");
 
     switch (user_args.len) {
-        0 => try runRepl(&vm, stdout_writer, stderr_writer, stdin_reader),
+        0 => {
+            try runRepl(&vm, stdout_writer, stderr_writer, stdin_reader);
+            return 0;
+        },
 
-        1 => try runFile(
-            &vm,
-            io,
-            arena,
-            user_args[0],
-        ),
+        1 => return runFile(&vm, io, arena, stderr_writer, user_args[0]),
 
         else => {
             try stderr_writer.writeAll("Usage: zlox [path]\n");
-            return error.InvalidArguments;
+            return exit_usage;
         },
     }
 }
