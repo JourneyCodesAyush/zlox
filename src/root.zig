@@ -1,22 +1,41 @@
-//! By convention, root.zig is the root source file when making a package.
+//! zlox: a Lox bytecode interpreter.
 const std = @import("std");
-const Io = std.Io;
+const VirtualMachine = @import("vm.zig").VirtualMachine;
+const errors = @import("errors.zig");
 
-/// This is a documentation comment to explain the `printAnotherMessage` function below.
-///
-/// Accepting an `Io.Writer` instance is a handy way to write reusable code.
-pub fn printAnotherMessage(writer: *Io.Writer) Io.Writer.Error!void {
-    try writer.print("Run `zig build test` to run the tests.\n", .{});
-}
+pub const InterpretError = errors.InterpretError;
+pub const HostError = errors.HostError;
 
-pub fn add(a: i32, b: i32) i32 {
-    return a + b;
-}
+pub const LoxVm = struct {
+    vm: *VirtualMachine,
 
-test "basic add functionality" {
-    try std.testing.expect(add(3, 7) == 10);
-}
+    /// The writers must outlive the LoxVm. The caller flushes them.
+    pub fn init(
+        io: std.Io,
+        allocator: std.mem.Allocator,
+        out: *std.Io.Writer,
+        err_out: *std.Io.Writer,
+    ) error{OutOfMemory}!LoxVm {
+        const vm = try allocator.create(VirtualMachine);
+        errdefer allocator.destroy(vm);
+        vm.* = try VirtualMachine.init(io, allocator, out, err_out);
+        return .{ .vm = vm };
+    }
 
-comptime {
+    pub fn deinit(self: *LoxVm) void {
+        const allocator = self.vm.allocator;
+        self.vm.deinit();
+        allocator.destroy(self.vm);
+        self.* = undefined;
+    }
+
+    /// Globals persist between calls, including after a failed one.
+    pub fn interpret(self: *LoxVm, source: []const u8) InterpretError!void {
+        return self.vm.interpret(source);
+    }
+};
+
+test {
     _ = @import("heap.zig");
+    _ = @import("scanner.zig");
 }
