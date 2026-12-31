@@ -73,6 +73,7 @@ fn runFile(
 fn runRepl(vm: *VMType.VirtualMachine, writer: *Io.Writer, stderr_writer: *Io.Writer, reader: *Io.Reader) !void {
     while (true) {
         try writer.writeAll("> ");
+        try writer.flush();
         const line = (try reader.takeDelimiter('\n')) orelse {
             try writer.writeAll("\n");
             return;
@@ -94,6 +95,8 @@ fn runRepl(vm: *VMType.VirtualMachine, writer: *Io.Writer, stderr_writer: *Io.Wr
             error.CompileError, error.RuntimeError => {},
             else => return err,
         };
+        try writer.flush();
+        try stderr_writer.flush();
     }
 }
 
