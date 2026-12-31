@@ -39,3 +39,38 @@ test {
     _ = @import("heap.zig");
     _ = @import("scanner.zig");
 }
+
+test "interpret reuses the VM after a compile error" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    var err_out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer err_out.deinit();
+
+    var lox = try LoxVm.init(std.testing.io, std.testing.allocator, &out.writer, &err_out.writer);
+    defer lox.deinit();
+
+    try lox.interpret("var a = 1;");
+    try std.testing.expectError(error.CompileError, lox.interpret("var = 2;"));
+    try lox.interpret("print a + 2;");
+
+    try std.testing.expectEqualStrings("3\n", out.written());
+}
+
+test "escaped closure keeps its value after a runtime error" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    var err_out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer err_out.deinit();
+
+    var lox = try LoxVm.init(std.testing.io, std.testing.allocator, &out.writer, &err_out.writer);
+    defer lox.deinit();
+
+    try lox.interpret("var f;");
+    try std.testing.expectError(error.RuntimeError, lox.interpret(
+        \\fun outer() { var x = "old"; fun g() { print x; } f = g; boom(); }
+        \\outer();
+    ));
+    try lox.interpret("{ var a = \"new\"; var b = \"new\"; f(); }");
+
+    try std.testing.expectEqualStrings("old\n", out.written());
+}
