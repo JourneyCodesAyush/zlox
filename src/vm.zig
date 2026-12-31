@@ -7,7 +7,7 @@ const ValueType = @import("value.zig");
 const ObjectType = @import("object.zig");
 
 const HeapType = @import("heap.zig");
-
+const natives = @import("natives.zig");
 const InterpretError = @import("errors.zig").InterpretError;
 
 const DEBUG_TRACE_EXECUTION = @import("common.zig").DEBUG_TRACE_EXECUTION;
@@ -41,14 +41,20 @@ pub const VirtualMachine = struct {
     init_string: ?*ObjectType.ObjString = null,
     open_upvalues: ?*ObjectType.ObjUpvalue = null,
 
-    pub fn init(io: std.Io, allocator: std.mem.Allocator, writer: *std.Io.Writer, stderr_writer: *std.Io.Writer) VirtualMachine {
-        return .{
+    pub fn init(io: std.Io, allocator: std.mem.Allocator, writer: *std.Io.Writer, stderr_writer: *std.Io.Writer) error{OutOfMemory}!VirtualMachine {
+        var vm: VirtualMachine = .{
             .io = io,
             .allocator = allocator,
             .writer = writer,
             .stderr_writer = stderr_writer,
             .heap = .init(allocator),
         };
+
+        try vm.defineNative("clock", 0, natives.clock);
+        vm.init_string = try vm.heap.copyString("init");
+        errdefer vm.deinit();
+
+        return vm;
     }
 
     pub fn deinit(self: *VirtualMachine) void {

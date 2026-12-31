@@ -4,8 +4,6 @@ const VMType = @import("vm.zig");
 
 const InterpretError = @import("errors.zig").InterpretError;
 
-const natives = @import("natives.zig");
-
 const exit_usage: u8 = 64;
 const exit_compile_error: u8 = 65;
 const exit_runtime_error: u8 = 70;
@@ -138,11 +136,8 @@ pub fn main(init: std.process.Init) !u8 {
     const user_args = args[1..];
 
     // Initialize VM.
-    var vm = VMType.VirtualMachine.init(io, arena, stdout_writer, stderr_writer);
+    var vm = try VMType.VirtualMachine.init(io, arena, stdout_writer, stderr_writer);
     defer vm.deinit();
-
-    try vm.defineNative("clock", 0, natives.clock);
-    vm.init_string = try vm.heap.copyString("init");
 
     switch (user_args.len) {
         0 => {
