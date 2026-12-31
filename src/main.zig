@@ -103,6 +103,7 @@ fn runRepl(vm: *zlox.LoxVm, writer: *Io.Writer, stderr_writer: *Io.Writer, reade
 pub fn main(init: std.process.Init) !u8 {
     // This is appropriate for anything that lives as long as the process.
     const arena: std.mem.Allocator = init.arena.allocator();
+    const gpa = init.gpa;
 
     // Accessing command line arguments:
     // const args = try init.minimal.args.toSlice(arena);
@@ -139,7 +140,7 @@ pub fn main(init: std.process.Init) !u8 {
     const user_args = args[1..];
 
     // Initialize VM.
-    var vm = try zlox.LoxVm.init(io, arena, stdout_writer, stderr_writer);
+    var vm = try zlox.LoxVm.init(io, gpa, stdout_writer, stderr_writer);
     defer vm.deinit();
 
     switch (user_args.len) {
@@ -148,7 +149,7 @@ pub fn main(init: std.process.Init) !u8 {
             return 0;
         },
 
-        1 => return runFile(&vm, io, arena, stderr_writer, user_args[0]),
+        1 => return runFile(&vm, io, gpa, stderr_writer, user_args[0]),
 
         else => {
             try stderr_writer.writeAll("Usage: zlox [path]\n");
