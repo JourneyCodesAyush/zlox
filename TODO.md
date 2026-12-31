@@ -46,6 +46,7 @@ Several items collapse into one change.
 - [ ] Share the arity-mismatch error between `call()` and the native branch
 - [ ] Decide whether to keep `std.debug.print` for debugging or pass an explicit `stderr_writer`
 - [ ] Pass `std.Io.Writer` into every module that writes somewhere
+- [ ] Expose `defineNative` on `LoxVm` once the native error set and public value type are designed
 
 ## 5. Naming and structure
 
@@ -62,7 +63,7 @@ Several items collapse into one change.
 - [ ] Unify GC log formats so they grep consistently, and move the "GC begin" log into `collectGarbage`
 - [ ] Add a `collections` counter on `Heap` so VM-level tests can assert a collection ran
 - [ ] Bound methods: the free arm and the receiver slot are covered by tests. Add a VM-level test that a stored bound method keeps its receiver alive
-- [ ] Add a `LoxVm` wrapper in `root.zig` as the public API, and make `main` a client of it
+- [x] Add a `LoxVm` wrapper in `root.zig` as the public API, and make `main` a client of it
 
 ## 6. Tests
 
