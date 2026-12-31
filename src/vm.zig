@@ -614,9 +614,9 @@ pub const VirtualMachine = struct {
     }
 
     fn resetStack(self: *VirtualMachine) void {
+        self.closeUpvalues(0);
         self.stack_top = 0;
         self.frame_count = 0;
-        self.open_upvalues = null;
     }
 
     fn currentFrame(self: *VirtualMachine) *CallFrame {
