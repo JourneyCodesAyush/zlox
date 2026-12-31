@@ -1,8 +1,8 @@
 const std = @import("std");
 const Io = std.Io;
-const VMType = @import("vm.zig");
 
-const InterpretError = @import("errors.zig").InterpretError;
+const zlox = @import("zlox");
+const InterpretError = zlox.InterpretError;
 
 const exit_usage: u8 = 64;
 const exit_compile_error: u8 = 65;
@@ -48,7 +48,7 @@ fn runFromFile(
 }
 
 fn runFile(
-    vm: *VMType.VirtualMachine,
+    vm: *zlox.LoxVm,
     io: Io,
     allocator: std.mem.Allocator,
     stderr_writer: *Io.Writer,
@@ -70,7 +70,7 @@ fn runFile(
 }
 
 /// Starts an interactive REPL for executing Lox source code.
-fn runRepl(vm: *VMType.VirtualMachine, writer: *Io.Writer, stderr_writer: *Io.Writer, reader: *Io.Reader) !void {
+fn runRepl(vm: *zlox.LoxVm, writer: *Io.Writer, stderr_writer: *Io.Writer, reader: *Io.Reader) !void {
     while (true) {
         try writer.writeAll("> ");
         try writer.flush();
@@ -139,7 +139,7 @@ pub fn main(init: std.process.Init) !u8 {
     const user_args = args[1..];
 
     // Initialize VM.
-    var vm = try VMType.VirtualMachine.init(io, arena, stdout_writer, stderr_writer);
+    var vm = try zlox.LoxVm.init(io, arena, stdout_writer, stderr_writer);
     defer vm.deinit();
 
     switch (user_args.len) {
